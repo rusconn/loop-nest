@@ -1,0 +1,340 @@
+export component RoundButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: touch.has-hover ? #323232 : transparent;
+
+    Image {
+        source: root.icon;
+        colorize: #eeeeee;
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.has-hover && root.enabled ? #80808026 : transparent;
+    opacity: root.enabled ? 1 : 0.4;
+
+    Image {
+        source: root.icon;
+        colorize: #e2e2e2;
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    @children
+}
+
+// A horizontal seek bar with a colored loop region. The value
+// follows the drag live (so the time readout tracks the pointer);
+// the seek itself is reported on release.
+export component SeekBar inherits Rectangle {
+    in-out property <float> value: 0;
+    in property <float> maximum: 0;
+    in property <float> loop-start: -1;
+    in property <float> loop-end: -1;
+    in property <bool> enabled: true;
+    in-out property <bool> seeking: false;
+    callback released(float);
+    callback seek-relative(float);
+
+    height: 28px;
+    opacity: root.enabled ? 1 : 0.4;
+    property <length> track-inset: 6px;
+    property <length> track-w: max(root.width - 12px, 0px);
+    property <float> fraction: root.maximum > 0 ? clamp(root.value / root.maximum, 0, 1) : 0;
+
+    if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
+        x: root.track-inset + root.track-w * (root.loop-start / root.maximum);
+        width: root.track-w * ((root.loop-end - root.loop-start) / root.maximum);
+        y: (root.height - self.height) / 2;
+        height: 10px;
+        border-radius: 5px;
+        background: #5b8dd9;
+        opacity: 0.35;
+    }
+
+    Rectangle {
+        x: root.track-inset;
+        width: root.track-w;
+        y: (root.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #444444;
+    }
+
+    if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
+        x: root.track-inset + root.track-w * (root.loop-start / root.maximum);
+        width: root.track-w * ((root.loop-end - root.loop-start) / root.maximum);
+        y: (root.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #5b8dd9;
+    }
+
+    Rectangle {
+        x: root.track-inset;
+        width: root.track-w * root.fraction;
+        y: (root.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #e2e2e2;
+    }
+
+    Rectangle {
+        x: root.track-inset + root.track-w * root.fraction - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #e2e2e2;
+        visible: root.seeking || touch.has-hover;
+    }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            // Modified arrows belong to the window shortcuts.
+            if event.modifiers.shift || event.modifiers.control {
+                return reject;
+            }
+            if event.text == Key.LeftArrow {
+                root.seek-relative(-5);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.seek-relative(5);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                scope.focus();
+                root.seeking = true;
+                root.set-from-x(self.mouse-x);
+            }
+            if event.kind == PointerEventKind.up {
+                root.seeking = false;
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if root.seeking {
+                root.set-from-x(self.mouse-x);
+            }
+        }
+    }
+
+    function set-from-x(x: length) {
+        let f = clamp((x - root.track-inset) / root.track-w, 0, 1);
+        root.value = f * root.maximum;
+    }
+}
+
+// A vertical slider for the player popups (the standard widgets
+// only offer horizontal sliders). The value is quantized to the
+// step as it changes.
+export component VerticalSlider inherits Rectangle {
+    in-out property <float> minimum: 0;
+    in-out property <float> maximum: 100;
+    in-out property <float> value: 0;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    callback changed(float);
+    callback released(float);
+
+    width: 28px;
+    height: 124px;
+    opacity: root.enabled ? 1 : 0.4;
+    property <float> fraction: root.maximum > root.minimum ? clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1) : 0;
+    property <length> span: root.height - 12px;
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        width: 4px;
+        y: 6px;
+        height: root.span;
+        border-radius: 2px;
+        background: #555555;
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        width: 4px;
+        y: 6px + root.span * (1 - root.fraction);
+        height: root.span * root.fraction;
+        border-radius: 2px;
+        background: #e2e2e2;
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 6px + root.span * (1 - root.fraction) - self.height / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #e2e2e2;
+    }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            // Modified arrows belong to the window shortcuts.
+            if event.modifiers.shift || event.modifiers.control {
+                return reject;
+            }
+            if event.text == Key.UpArrow {
+                root.step-by(root.step);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step-by(-root.step);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                scope.focus();
+                root.set-from-y(self.mouse-y);
+            }
+            if event.kind == PointerEventKind.up {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set-from-y(self.mouse-y);
+            }
+        }
+    }
+
+    function set-from-y(y: length) {
+        let f = clamp(1 - (y - 6px) / root.span, 0, 1);
+        let raw = root.minimum + f * (root.maximum - root.minimum);
+        let q = clamp(round(raw / root.step) * root.step, root.minimum, root.maximum);
+        if q != root.value {
+            root.value = q;
+            root.changed(q);
+        }
+    }
+
+    function step-by(delta: float) {
+        let q = clamp(root.value + delta, root.minimum, root.maximum);
+        if q != root.value {
+            root.value = q;
+            root.changed(q);
+            root.released(q);
+        }
+    }
+}
+
+
+// The Web shortcut table, shared by the main window and the
+// player popups (popups are separate item trees, so their keys
+// never reach the main window's scope). Slint reports macOS's
+// Command as `control` (the Web metaKey); the physical Control
+// key arrives as `meta` and takes no part, as on the Web.
+export component ShortcutKeys inherits FocusScope {
+    in property <bool> has-track;
+    callback seek-relative(float);
+    callback step-volume(float);
+    callback step-tempo(float);
+    callback toggle-playback();
+    callback toggle-mute();
+    // Plain up/down arrows: only the popups use them, to step
+    // the very control they host.
+    callback plain-step(float);
+
+    key-pressed(event) => {
+        if !root.has-track {
+            return reject;
+        }
+        let plain = !event.modifiers.shift && !event.modifiers.control;
+        if event.text == Key.LeftArrow && plain {
+            root.seek-relative(-5);
+            return accept;
+        }
+        if event.text == Key.RightArrow && plain {
+            root.seek-relative(5);
+            return accept;
+        }
+        if event.text == Key.UpArrow && event.modifiers.control && !event.modifiers.shift {
+            root.step-volume(5);
+            return accept;
+        }
+        if event.text == Key.DownArrow && event.modifiers.control && !event.modifiers.shift {
+            root.step-volume(-5);
+            return accept;
+        }
+        if event.text == Key.UpArrow && event.modifiers.shift && !event.modifiers.control {
+            root.step-tempo(1);
+            return accept;
+        }
+        if event.text == Key.DownArrow && event.modifiers.shift && !event.modifiers.control {
+            root.step-tempo(-1);
+            return accept;
+        }
+        if event.text == Key.UpArrow && plain {
+            root.plain-step(1);
+            return accept;
+        }
+        if event.text == Key.DownArrow && plain {
+            root.plain-step(-1);
+            return accept;
+        }
+        if (event.text == Key.Space || event.text == "p") && plain {
+            root.toggle-playback();
+            return accept;
+        }
+        if event.text == "m" && plain {
+            root.toggle-mute();
+            return accept;
+        }
+        reject
+    }
+
+    @children
+}
+

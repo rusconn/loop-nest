@@ -1,0 +1,110 @@
+export struct TrackRow {
+    title: string,
+    duration: string,
+    index: int,
+}
+
+export component TrackList inherits Rectangle {
+    in property <[TrackRow]> tracks;
+    in property <int> current-index: -1;
+    // True while the list was scrolled recently: the scrollbar
+    // shows only then (the hide timer lives on the Rust side).
+    in-out property <bool> scroll-active: false;
+    callback select-track(int);
+    callback scrolled();
+
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: rows.preferred-height;
+
+        changed content-y => {
+            root.scroll-active = true;
+            root.scrolled();
+        }
+
+        rows := VerticalLayout {
+            width: parent.width;
+
+            for track in root.tracks: Rectangle {
+                height: 26px;
+                background: row-touch.has-hover ? #2b2b2b : transparent;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+
+                    Text {
+                        text: track.title;
+                        color: track.index == root.current-index ? #8bbdf9 : #eeeeee;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: track.duration;
+                        color: #9a9a9a;
+                        vertical-alignment: center;
+                    }
+                }
+
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.select-track(track.index);
+                    }
+                }
+            }
+        }
+    }
+
+    // Overlay scrollbar: no buttons, and it fades out
+    // once scrolling stops (the standard widgets offer
+    // neither). The thumb can be dragged while visible.
+    if flick.content-height > flick.height: bar := Rectangle {
+        x: parent.width - self.width - 2px;
+        y: 4px;
+        width: 6px;
+        height: parent.height - 8px;
+        opacity: root.scroll-active || bar-touch.has-hover ? 1 : 0;
+        animate opacity { duration: 250ms; }
+
+        property <length> max-offset: flick.content-height - flick.height;
+        property <length> thumb-h: max(24px, self.height * (flick.height / flick.content-height));
+        property <float> frac: self.max-offset > 0px ? clamp(-flick.content-y / self.max-offset, 0, 1) : 0;
+
+        Rectangle {
+            width: 100%;
+            height: bar.thumb-h;
+            y: (parent.height - self.height) * bar.frac;
+            border-radius: 3px;
+            background: #eeeeee;
+            opacity: 0.45;
+        }
+
+        bar-touch := TouchArea {
+            mouse-cursor: pointer;
+            enabled: root.scroll-active || self.has-hover;
+
+            property <length> drag-start-y: 0;
+            property <length> drag-start-offset: 0;
+
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    self.drag-start-y = self.mouse-y;
+                    self.drag-start-offset = -flick.content-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    let span = parent.height - bar.thumb-h;
+                    let delta = span > 0px ? (self.mouse-y - self.drag-start-y) * (bar.max-offset / span) : 0px;
+                    flick.content-y = clamp(-(self.drag-start-offset + delta), -bar.max-offset, 0px);
+                }
+            }
+        }
+    }
+}

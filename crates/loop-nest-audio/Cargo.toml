@@ -1,0 +1,24 @@
+[package]
+name = "loop-nest-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cpal = "0.18"
+libc = "0.2"
+loop-nest-core = { path = "../loop-nest-core" }
+rubato = { version = "5", default-features = false }
+symphonia = { version = "0.6", default-features = false, features = ["ogg", "vorbis", "opt-simd"] }
+thiserror = "2"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+
+# The position model is f64-based by design (frame positions are
+# far below 2^52 in practice) and sample counts are bounded by
+# file sizes, so the pedantic cast lints are noise in this crate.
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"

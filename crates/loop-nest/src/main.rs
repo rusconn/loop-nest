@@ -1,0 +1,566 @@
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, time::Duration};
+
+use slint::{ModelRc, Timer, TimerMode, VecModel};
+
+use loop_nest_app::Controller;
+use loop_nest_core::{Tempo, Track, Volume};
+
+#[cfg(target_os = "macos")]
+#[allow(unexpected_cfgs)] // objc 0.2 macros test cfg(cargo-clippy)
+mod now_playing;
+
+mod geometry;
+mod media;
+
+slint::include_modules!();
+
+// Durations are human-scale and non-negative once clamped, so the
+// narrowing casts here lose nothing that matters.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn fmt_time(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    format!("{}:{:02}", total / 60, total % 60)
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn to_f32(seconds: f64) -> f32 {
+    seconds as f32
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn to_percent(value: f32) -> u64 {
+    value.round().max(0.0) as u64
+}
+
+fn snap_volume(value: f32) -> f32 {
+    (value / 5.0).round() * 5.0
+}
+
+/// The current track's loop region in seconds, for the seek
+/// bar's colored section; (-1, -1) when there is none.
+#[allow(clippy::cast_precision_loss)]
+fn loop_range(controller: &Controller) -> (f32, f32) {
+    let Some(track) = controller.current() else {
+        return (-1.0, -1.0);
+    };
+    let Some(region) = track.loop_region else {
+        return (-1.0, -1.0);
+    };
+    let rate = f64::from(track.sample_rate);
+    (
+        to_f32(region.start as f64 / rate),
+        to_f32(region.end as f64 / rate),
+    )
+}
+
+fn display_title(track: &Track) -> String {
+    track.metadata.title.clone().unwrap_or_else(|| {
+        track.path.file_stem().map_or_else(
+            || track.path.display().to_string(),
+            |s| s.to_string_lossy().into_owned(),
+        )
+    })
+}
+
+fn track_rows(controller: &Controller) -> Vec<TrackRow> {
+    controller
+        .tracks()
+        .iter()
+        .enumerate()
+        .map(|(index, track)| TrackRow {
+            title: display_title(track).into(),
+            duration: fmt_time(track.duration_secs()).into(),
+            index: i32::try_from(index).unwrap_or(i32::MAX),
+        })
+        .collect()
+}
+
+/// Transient notices (the snackbar above the player): a new
+/// message replaces the visible one and restarts its timer.
+struct Notifier {
+    timer: Timer,
+}
+
+impl Notifier {
+    fn new() -> Rc<Self> {
+        Rc::new(Self {
+            timer: Timer::default(),
+        })
+    }
+
+    fn show(&self, window: &AppWindow, text: &str) {
+        window.set_notice(text.into());
+        window.set_notice_visible(true);
+        let weak = window.as_weak();
+        self.timer
+            .start(TimerMode::SingleShot, Duration::from_secs(5), move || {
+                if let Some(window) = weak.upgrade() {
+                    window.set_notice_visible(false);
+                }
+            });
+    }
+
+    fn dismiss(&self, window: &AppWindow) {
+        self.timer.stop();
+        window.set_notice_visible(false);
+    }
+}
+
+fn skipped_snapshot(controller: &Controller) -> HashSet<PathBuf> {
+    controller.skipped().iter().cloned().collect()
+}
+
+/// Reports the files an open action just failed to load, if any.
+/// Added-track counts are not reported: the list itself shows
+/// them. (File names and reasons are future work.)
+fn show_new_skipped(
+    window: &AppWindow,
+    controller: &Controller,
+    notifier: &Rc<Notifier>,
+    before: &HashSet<PathBuf>,
+) {
+    let count = controller
+        .skipped()
+        .iter()
+        .filter(|path| !before.contains(*path))
+        .count();
+    if count > 0 {
+        let noun = if count == 1 { "file" } else { "files" };
+        notifier.show(window, &format!("{count} {noun} could not be loaded"));
+    }
+}
+
+/// Run a library-changing action, then refresh the track list,
+/// report any files that failed to load, and resync the
+/// transport readouts.
+fn apply_open(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    notifier: &Rc<Notifier>,
+    action: impl FnOnce(&mut Controller),
+) {
+    let before = skipped_snapshot(&controller.borrow());
+    action(&mut controller.borrow_mut());
+    let controller = controller.borrow();
+    model.set_vec(track_rows(&controller));
+    show_new_skipped(window, &controller, notifier, &before);
+    sync_transport(window, &controller);
+}
+
+fn sync_transport(window: &AppWindow, controller: &Controller) {
+    // While seeking, the seek bar owns the position (and the time
+    // readout follows it in the UI); otherwise it tracks playback.
+    if !window.get_seeking() {
+        window.set_position(to_f32(controller.position()));
+    }
+    window.set_duration(to_f32(controller.duration()));
+    window.set_playing(controller.is_playing());
+    window.set_has_track(controller.current().is_some());
+    window.set_muted(controller.muted());
+    window.set_current_index(
+        controller
+            .current_index()
+            .map_or(-1, |index| i32::try_from(index).unwrap_or(i32::MAX)),
+    );
+    if !window.get_adjusting() {
+        let settings = controller.current_settings();
+        window.set_volume(f32::from(settings.volume.get()));
+        window.set_tempo(f32::from(settings.tempo.get()));
+    }
+    let (loop_start, loop_end) = loop_range(controller);
+    window.set_loop_start(loop_start);
+    window.set_loop_end(loop_end);
+}
+
+// The list's scrollbar fades out shortly after scrolling stops.
+fn wire_scroll_hide(window: &AppWindow) {
+    let scroll_timer = Timer::default();
+    window.on_scrolled({
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let weak = window.as_weak();
+            scroll_timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(800),
+                move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_scroll_active(false);
+                    }
+                },
+            );
+        }
+    });
+}
+
+fn wire_transport(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    notifier: &Rc<Notifier>,
+) {
+    window.on_select_track({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move |index| {
+            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Err(error) = controller.borrow_mut().select(index) {
+                notifier.show(&window, &error.to_string());
+            }
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+
+    window.on_toggle_playback({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Err(error) = controller.borrow_mut().toggle() {
+                notifier.show(&window, &error.to_string());
+            }
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+
+    window.on_seek({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |seconds| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            controller.borrow().seek_to(f64::from(seconds));
+            // The player already reports the seek target as its
+            // position, so the display can follow at once instead
+            // of waiting for the next periodic sync.
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+
+    window.on_seek_relative({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |delta| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            controller.borrow().seek_by(f64::from(delta));
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+}
+
+fn wire_settings(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    notifier: &Rc<Notifier>,
+) {
+    window.on_volume_changed({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |value| {
+            // The volume moves in steps of 5, as in the Web version:
+            // snap the slider itself so the drag lands on a step.
+            let value = snap_volume(value);
+            if let Some(window) = weak.upgrade() {
+                window.set_volume(value);
+            }
+            // Dragging the volume out of a mute unmutes: the
+            // slider's value is what should be heard.
+            let mut controller = controller.borrow_mut();
+            if controller.muted() {
+                controller.set_muted(false);
+            }
+            controller.apply_volume(Volume::new(to_percent(value)));
+        }
+    });
+
+    window.on_volume_released({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move |value| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let value = snap_volume(value);
+            if let Some(notice) = controller
+                .borrow_mut()
+                .set_volume(Volume::new(to_percent(value)))
+            {
+                notifier.show(&window, &notice.to_string());
+            }
+        }
+    });
+
+    window.on_tempo_changed({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |value| {
+            // The tempo moves in steps of 1 percent: snap the
+            // slider itself so the drag lands on a step. The new
+            // rate applies live at the player's output.
+            let value = value.round();
+            if let Some(window) = weak.upgrade() {
+                window.set_tempo(value);
+            }
+            controller
+                .borrow()
+                .apply_tempo(Tempo::new(to_percent(value)));
+        }
+    });
+
+    window.on_tempo_released({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move |value| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(notice) = controller
+                .borrow_mut()
+                .set_tempo(Tempo::new(to_percent(value)))
+            {
+                notifier.show(&window, &notice.to_string());
+            }
+        }
+    });
+
+    window.on_toggle_mute({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let muted = !controller.borrow().muted();
+            controller.borrow_mut().set_muted(muted);
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+
+    window.on_reset_tempo({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if let Some(notice) = controller.borrow_mut().set_tempo(Tempo::new(100)) {
+                notifier.show(&window, &notice.to_string());
+            }
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+}
+
+fn wire_openers(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    notifier: &Rc<Notifier>,
+) {
+    window.on_open_folder({
+        let controller = controller.clone();
+        let model = model.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+                return;
+            };
+            apply_open(&window, &controller, &model, &notifier, |controller| {
+                controller.open_folder(&folder);
+            });
+        }
+    });
+
+    window.on_add_files({
+        let controller = controller.clone();
+        let model = model.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let Some(files) = rfd::FileDialog::new()
+                .add_filter("Ogg Vorbis", &["ogg"])
+                .pick_files()
+            else {
+                return;
+            };
+            apply_open(&window, &controller, &model, &notifier, |controller| {
+                controller.open_paths(&files);
+            });
+        }
+    });
+
+    window.on_dismiss_notice({
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                notifier.dismiss(&window);
+            }
+        }
+    });
+}
+
+// External file drops arrive as winit events (HoveredFile /
+// DroppedFile, one per file): Slint's DropArea only sees drags
+// that start inside the app in this version.
+fn wire_drop(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    notifier: &Rc<Notifier>,
+    restorer: &geometry::PositionRestorer,
+) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+
+    let pending: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
+    let timer = Rc::new(Timer::default());
+    window.window().on_winit_window_event({
+        let weak = window.as_weak();
+        let pending = pending.clone();
+        let timer = timer.clone();
+        let notifier = notifier.clone();
+        let controller = controller.clone();
+        let model = model.clone();
+        let restorer = restorer.clone();
+        move |window, event| {
+            // The filter runs before the event is handled (and
+            // before the first frame is presented), with the
+            // winit window already existing: the restored
+            // position's one-shot placement hooks in here for
+            // renderers that never call the rendering notifier.
+            restorer.place(window);
+            match event {
+                WindowEvent::HoveredFile(_) => {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_drop_hover(true);
+                    }
+                }
+                WindowEvent::HoveredFileCancelled => {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_drop_hover(false);
+                    }
+                }
+                WindowEvent::DroppedFile(path) => {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_drop_hover(false);
+                    }
+                    pending.borrow_mut().push(path.clone());
+                    // A multi-file drop arrives as one event per
+                    // file; wait a beat and handle the batch once.
+                    let pending = pending.clone();
+                    let controller = controller.clone();
+                    let model = model.clone();
+                    let notifier = notifier.clone();
+                    let weak = weak.clone();
+                    timer.start(
+                        TimerMode::SingleShot,
+                        Duration::from_millis(100),
+                        move || {
+                            let Some(window) = weak.upgrade() else {
+                                return;
+                            };
+                            let paths = std::mem::take(&mut *pending.borrow_mut());
+                            if !paths.is_empty() {
+                                apply_open(&window, &controller, &model, &notifier, |controller| {
+                                    controller.open_paths(&paths);
+                                });
+                            }
+                        },
+                    );
+                }
+                _ => {}
+            }
+            EventResult::Propagate
+        }
+    });
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    // The software renderer keeps the footprint small (measured
+    // well below femtovg at this window size), and the scene is a
+    // few hundred pixels of flat UI, so CPU rendering is cheap.
+    let _ = slint::BackendSelector::new()
+        .backend_name("winit".to_owned())
+        .renderer_name("software".to_owned())
+        .select();
+
+    let Some(controller) = Controller::start() else {
+        eprintln!("loop-nest: could not determine the application directories");
+        return Ok(());
+    };
+    let controller = Rc::new(RefCell::new(controller));
+    let window = AppWindow::new()?;
+
+    let restorer = geometry::wire_window_geometry(&window, &controller);
+
+    let model = Rc::new(VecModel::from(track_rows(&controller.borrow())));
+    window.set_tracks(ModelRc::from(model.clone()));
+    let notifier = Notifier::new();
+    wire_scroll_hide(&window);
+    {
+        let controller = controller.borrow();
+        if !controller.notices().is_empty() {
+            let text = controller
+                .notices()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            notifier.show(&window, &text);
+        }
+    }
+    sync_transport(&window, &controller.borrow());
+
+    wire_transport(&window, &controller, &notifier);
+
+    wire_settings(&window, &controller, &notifier);
+
+    wire_openers(&window, &controller, &model, &notifier);
+
+    wire_drop(&window, &controller, &model, &notifier, &restorer);
+    let media = media::wire_media(&window, &controller, &notifier);
+
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(333), {
+        let controller = controller.clone();
+        let media = media.as_ref().map(|(media, _timer)| media.clone());
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let mut controller = controller.borrow_mut();
+            sync_transport(&window, &controller);
+            controller.set_window_geometry(geometry::current_window_geometry(&window));
+            if let Some(media) = &media {
+                media.sync(&controller);
+            }
+        }
+    });
+
+    window.run()
+}

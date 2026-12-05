@@ -1,0 +1,37 @@
+# The Rust toolchain itself is pinned by rust-toolchain.toml and
+# managed by rustup, not by mise.
+
+[tools]
+"github:EmbarkStudios/cargo-about" = "0.9.3"
+
+[tasks.check]
+description = "Everything to run before committing"
+depends = ["clippy", "fmt-check"]
+
+[tasks.clippy]
+description = "Lint the whole workspace (warnings are errors)"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks.fmt]
+description = "Format all sources"
+run = "cargo fmt --all"
+
+[tasks.fmt-check]
+description = "Check formatting without changing files"
+run = "cargo fmt --all -- --check"
+
+[tasks.test]
+description = "Run all tests in the workspace"
+run = "cargo test --workspace"
+
+[tasks.verify]
+description = "Run the audio engine verification harness: mise run verify -- <file>"
+run = "cargo run -p loop-nest-audio --bin verify --"
+
+[tasks.about]
+description = "Regenerate THIRD-PARTY-NOTICES.md from the dependency graph"
+run = "cargo about generate about.hbs -o THIRD-PARTY-NOTICES.md"
+
+[tasks.bundle]
+description = "Build the release binary and assemble LoopNest.app"
+run = "bash scripts/make-bundle.sh"

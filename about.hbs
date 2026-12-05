@@ -1,0 +1,28 @@
+# Third-Party Notices
+
+LoopNest is built with the third-party libraries listed below.
+This file is generated from the dependency graph with
+[cargo-about](https://github.com/EmbarkStudios/cargo-about)
+(`cargo about generate about.hbs`); do not edit it by hand.
+
+## Overview
+
+{{#each overview}}
+- [{{{name}}}](#{{id}}) ({{count}} crates)
+{{/each}}
+
+## Licenses
+
+{{#each licenses}}
+### {{{name}}}
+
+Used by:
+{{#each used_by}}
+- [{{crate.name}} {{crate.version}}]({{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}})
+{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}

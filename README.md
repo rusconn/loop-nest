@@ -1,0 +1,47 @@
+# LoopNest
+
+LoopNest is a music player built around Ogg loop tags. When a track carries loop tags, the tagged section repeats seamlessly and sample-accurately.
+
+## Features
+
+- **Precise seamless looping** — loops the `LOOPSTART` / `LOOPLENGTH` (or `LOOPEND`) section with no gap or click at the join; tracks without loop tags loop as a whole.
+- **Smooth playback** — click-free seeks, pauses, and track changes.
+- **Volume and tempo adjustment** — tempo from 50% to 150%, applied live while playing, with no click, gap, or stutter.
+- **Automatic per-track memory** — volume and tempo are saved per track and restored the next time it plays.
+- **macOS media integration** — works with the media keys, Control Center, and AirPods controls.
+- **Memory efficient** — a native app with a small footprint.
+
+## Requirements
+
+- macOS 11 or later
+- Apple Silicon (arm64)
+
+## Install
+
+1. Download the zip from the [Releases](https://github.com/rusconn/loop-nest/releases) page and unzip it.
+2. Move `LoopNest.app` to your Applications folder.
+3. The app is not notarized, so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Alternatively, run `xattr -dr com.apple.quarantine /Applications/LoopNest.app` in Terminal.
+
+## Usage
+
+- The two round buttons above the track list load music: the folder button **replaces** the library with a folder's contents; the stacked-files button **adds** individual files to the current library.
+- Drag and drop works the same way: dropping a folder replaces the library, dropping files adds them.
+- Click a track to play it.
+
+### Keyboard shortcuts
+
+| Key                 | Action                        |
+| ------------------- | ----------------------------- |
+| `←` / `→`           | Seek back / forward 5 seconds |
+| `Cmd` + `↑` / `↓`   | Volume ±5                     |
+| `Shift` + `↑` / `↓` | Tempo ±1%                     |
+| `Space` or `p`      | Play / pause                  |
+| `m`                 | Mute                          |
+
+## Supported formats
+
+Ogg Vorbis, with precise looping from the `LOOPSTART` + `LOOPLENGTH` (or `LOOPEND`) tags.
+
+## License
+
+LoopNest is free software, distributed under the terms of the [GNU General Public License version 3](LICENSE) or (at your option) any later version. See the [LICENSE](LICENSE) file for the full text, and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the licenses of the libraries it builds on.

@@ -1,0 +1,10 @@
+[package]
+name = "loop-nest-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

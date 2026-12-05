@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+# rubato's sinc resampler runs inside the output callback; an
+# unoptimized build cannot meet the callback deadline, so the dev
+# profile optimizes this one dependency.
+[profile.dev.package.rubato]
+opt-level = 3
+
+# Release builds are the shipped artifact: squeeze the binary
+# and the hot paths. Thin LTO keeps release builds fast; fat
+# bought nothing measurable on this app. A panic is a bug with
+# no recovery story here, so unwinding tables are not worth
+# their size.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

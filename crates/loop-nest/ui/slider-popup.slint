@@ -1,0 +1,108 @@
+import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
+
+// The volume/tempo popup: a vertical slider with a numeric
+// readout and one action button, in a fixed-size shell (the
+// children sit at absolute positions; the shell never resizes).
+// Popups are separate item trees, so the shortcut keys are
+// re-declared here and forwarded to the host.
+export component SliderPopup inherits PopupWindow {
+    in property <bool> has-track;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value: 0;
+    in property <string> value-text: "";
+    in property <image> action-icon;
+    callback changed(float);
+    callback released(float);
+    callback action-clicked();
+    callback seek-relative(float);
+    callback step-volume(float);
+    callback step-tempo(float);
+    callback toggle-playback();
+    callback toggle-mute();
+    callback plain-step(float);
+
+    // The default policy is close-on-click (any click closes);
+    // outside-only is what a control popup wants.
+    close-policy: close-on-click-outside;
+    forward-focus: keys;
+    width: 44px;
+    height: 206px;
+    // Centered over the 28 px host button: (28 - 44) / 2.
+    x: -8px;
+    y: -self.height;
+
+    keys := ShortcutKeys {
+        has-track: root.has-track;
+        seek-relative(d) => {
+            root.seek-relative(d);
+        }
+        step-volume(d) => {
+            root.step-volume(d);
+        }
+        step-tempo(d) => {
+            root.step-tempo(d);
+        }
+        toggle-playback => {
+            root.toggle-playback();
+        }
+        toggle-mute => {
+            root.toggle-mute();
+        }
+        plain-step(d) => {
+            root.plain-step(d);
+        }
+
+        Rectangle {
+            width: 44px;
+            height: 198px;
+            background: #2d2d2d;
+            border-width: 1px;
+            border-color: #505050;
+            border-radius: 6px;
+
+            Text {
+                x: 0;
+                y: 8px;
+                width: 44px;
+                horizontal-alignment: center;
+                text: root.value-text;
+                color: #e2e2e2;
+            }
+
+            VerticalSlider {
+                x: 8px;
+                y: 31px;
+                minimum: root.minimum;
+                maximum: root.maximum;
+                step: root.step;
+                value <=> root.value;
+                changed(v) => {
+                    root.changed(v);
+                }
+                released(v) => {
+                    root.released(v);
+                }
+            }
+
+            IconButton {
+                x: 8px;
+                y: 161px;
+                icon: root.action-icon;
+                clicked => {
+                    root.action-clicked();
+                }
+            }
+        }
+    }
+
+    Path {
+        width: 14px;
+        height: 8px;
+        x: (parent.width - self.width) / 2;
+        y: 198px;
+        fill: #333333;
+        commands: "M 0 0 L 14 0 L 7 8 Z";
+    }
+}

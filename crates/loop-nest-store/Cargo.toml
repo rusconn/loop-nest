@@ -1,0 +1,20 @@
+[package]
+name = "loop-nest-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+loop-nest-core = { path = "../loop-nest-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+[target.'cfg(windows)'.dependencies]
+directories = "6"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

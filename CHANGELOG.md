@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to LoopNest will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+Initial release.
+
+### Added
+
+- Precise seamless looping of the `LOOPSTART` / `LOOPLENGTH` (or `LOOPEND`) section of Ogg Vorbis tracks, sample-accurate with no gap or click at the join; tracks without loop tags loop as a whole
+- Smooth, click-free playback: seeks, pauses, and track changes
+- Volume and tempo adjustment, with tempo from 50% to 150% applied live while playing
+- Per-track volume and tempo, saved automatically and restored on the next play
+- macOS media integration: media keys, Control Center, and AirPods controls
+- A track library loaded from a folder (replacing the library) or individual files (added to it), via the buttons or drag and drop
+- Keyboard shortcuts for seeking, volume, tempo, play / pause, and mute

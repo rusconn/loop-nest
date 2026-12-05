@@ -1,0 +1,15 @@
+//! `LoopNest`'s settings stores: the on-disk config, per-track
+//! settings and local state.
+
+mod config;
+mod fileio;
+mod notice;
+mod paths;
+mod state;
+mod tracks;
+
+pub use config::{Config, ConfigStore};
+pub use notice::Notice;
+pub use paths::{AppPaths, app_paths};
+pub use state::{FingerprintRecord, State, StateStore, WindowGeometry, modified_nanos};
+pub use tracks::{TrackEntry, TracksStore};

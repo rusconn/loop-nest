@@ -1,0 +1,200 @@
+import { IconButton, SeekBar } from "widgets.slint";
+import { SliderPopup } from "slider-popup.slint";
+
+// The player pill: transport button, seek bar, time readout,
+// and the volume/tempo popup buttons.
+export component PlayerPill inherits Rectangle {
+    in property <bool> playing: false;
+    in property <bool> has-track: false;
+    in property <bool> muted: false;
+    in-out property <float> position: 0;
+    in property <float> duration: 0;
+    // The current track's loop region in seconds (negative: none).
+    in property <float> loop-start: -1;
+    in property <float> loop-end: -1;
+    in-out property <bool> seeking: false;
+    in-out property <float> volume: 100;
+    in-out property <float> tempo: 100;
+    // True while a volume/tempo slider is being adjusted: the
+    // settings sync must not fight the user's hand.
+    in-out property <bool> adjusting: false;
+
+    callback volume-changed(float);
+    callback volume-released(float);
+    callback tempo-changed(float);
+    callback tempo-released(float);
+    callback toggle-mute();
+    callback reset-tempo();
+    callback toggle-playback();
+    callback seek(float);
+    callback seek-relative(float);
+    callback step-volume(float);
+    callback step-tempo(float);
+
+    height: 44px;
+    background: #1b1b1b;
+    border-width: 1px;
+    border-color: #313131;
+    border-radius: 24px;
+
+    function fmt-time(t: float) -> string {
+        let total = max(round(t), 0);
+        let minutes = floor(total / 60);
+        let seconds = total - minutes * 60;
+        return "\{minutes}:\{seconds < 10 ? "0" : ""}\{seconds}";
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+
+        IconButton {
+            icon: root.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+            enabled: root.has-track;
+            clicked => {
+                root.toggle-playback();
+            }
+        }
+
+        Rectangle { width: 2px; }
+
+        SeekBar {
+            horizontal-stretch: 1;
+            value <=> root.position;
+            maximum: root.duration;
+            loop-start: root.loop-start;
+            loop-end: root.loop-end;
+            seeking <=> root.seeking;
+            enabled: root.has-track;
+            released(v) => {
+                root.seek(v);
+            }
+            seek-relative(d) => {
+                root.seek-relative(d);
+            }
+        }
+
+        Rectangle { width: 8px; }
+
+        HorizontalLayout {
+            spacing: 2px;
+
+            Text {
+                text: root.fmt-time(root.position);
+                color: root.has-track ? #e2e2e2 : #666666;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "/";
+                color: root.has-track ? #e2e2e2 : #666666;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.fmt-time(root.duration);
+                color: root.has-track ? #e2e2e2 : #666666;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle { width: 8px; }
+
+        IconButton {
+            icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
+            enabled: root.has-track;
+            clicked => {
+                tempo-popup.close();
+                vol-popup.show();
+            }
+
+            vol-popup := SliderPopup {
+                has-track: root.has-track;
+                step: 5;
+                value <=> root.volume;
+                value-text: "\{round(root.volume)}";
+                action-icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
+                changed(v) => {
+                    root.adjusting = true;
+                    root.volume-changed(v);
+                }
+                released(v) => {
+                    root.adjusting = false;
+                    root.volume-released(v);
+                }
+                action-clicked => {
+                    root.toggle-mute();
+                }
+                seek-relative(d) => {
+                    root.seek-relative(d);
+                }
+                step-volume(d) => {
+                    root.step-volume(d);
+                }
+                step-tempo(d) => {
+                    root.step-tempo(d);
+                }
+                toggle-playback => {
+                    root.toggle-playback();
+                }
+                toggle-mute => {
+                    root.toggle-mute();
+                }
+                plain-step(d) => {
+                    root.step-volume(d * 5);
+                }
+            }
+        }
+
+        Rectangle { width: 2px; }
+
+        IconButton {
+            icon: @image-url("icons/metronome.svg");
+            enabled: root.has-track;
+            clicked => {
+                vol-popup.close();
+                tempo-popup.show();
+            }
+
+            tempo-popup := SliderPopup {
+                has-track: root.has-track;
+                minimum: 50;
+                maximum: 150;
+                value <=> root.tempo;
+                value-text: "\{round(root.tempo)}";
+                action-icon: @image-url("icons/metronome.svg");
+                changed(v) => {
+                    root.adjusting = true;
+                    root.tempo-changed(v);
+                }
+                released(v) => {
+                    root.adjusting = false;
+                    root.tempo-released(v);
+                }
+                action-clicked => {
+                    root.reset-tempo();
+                }
+                seek-relative(d) => {
+                    root.seek-relative(d);
+                }
+                step-volume(d) => {
+                    root.step-volume(d);
+                }
+                step-tempo(d) => {
+                    root.step-tempo(d);
+                }
+                toggle-playback => {
+                    root.toggle-playback();
+                }
+                toggle-mute => {
+                    root.toggle-mute();
+                }
+                plain-step(d) => {
+                    root.step-tempo(d);
+                }
+            }
+        }
+    }
+}

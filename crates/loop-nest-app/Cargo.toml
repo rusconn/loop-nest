@@ -1,0 +1,16 @@
+[package]
+name = "loop-nest-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+loop-nest-audio = { path = "../loop-nest-audio" }
+loop-nest-core = { path = "../loop-nest-core" }
+loop-nest-store = { path = "../loop-nest-store" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

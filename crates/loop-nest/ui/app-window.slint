@@ -1,0 +1,237 @@
+import { RoundButton, ShortcutKeys } from "widgets.slint";
+import { TrackList, TrackRow } from "track-list.slint";
+import { PlayerPill } from "player.slint";
+
+export component AppWindow inherits Window {
+    title: "LoopNest";
+    // System monospace everywhere: tabular digits keep the
+    // transport from jittering, and a system font costs no bundled font bytes.
+    // The generic "monospace" is not used: Slint's macOS font stack resolves it to Courier.
+    default-font-family: "Menlo";
+    default-font-weight: 600;
+    default-font-size: 13px;
+    background: #202020;
+    min-width: 300px;
+    min-height: 340px;
+    preferred-width: 300px;
+    preferred-height: 340px;
+    max-width: 480px;
+    forward-focus: key-scope;
+
+    in property <[TrackRow]> tracks;
+    in property <int> current-index: -1;
+    in property <bool> playing: false;
+    in property <bool> has-track: false;
+    in property <bool> muted: false;
+    in-out property <float> position: 0;
+    in property <float> duration: 0;
+    // The current track's loop region in seconds (negative: none).
+    in property <float> loop-start: -1;
+    in property <float> loop-end: -1;
+    // True while the user is dragging the seek slider (or stepping
+    // it with the keys): the position sync must not fight the drag,
+    // and the seek itself goes out only on release.
+    in-out property <bool> seeking: false;
+    in-out property <float> volume: 100;
+    in-out property <float> tempo: 100;
+    // True while a file drag from outside hovers over the window
+    // (driven from Rust through the winit event hook: Slint's
+    // DropArea does not receive external drops in this version).
+    in property <bool> drop-hover: false;
+    // True while a volume/tempo slider is being adjusted: the
+    // settings sync must not fight the user's hand.
+    in-out property <bool> adjusting: false;
+    // Transient notice (snackbar) shown above the player.
+    in property <string> notice: "";
+    in property <bool> notice-visible: false;
+    // True while the list was scrolled recently: the scrollbar
+    // shows only then (the hide timer lives on the Rust side).
+    in-out property <bool> scroll-active: false;
+
+    callback volume-changed(float);
+    callback volume-released(float);
+    callback tempo-changed(float);
+    callback tempo-released(float);
+    callback toggle-mute();
+    callback reset-tempo();
+
+    callback select-track(int);
+    callback scrolled();
+    callback toggle-playback();
+    callback seek(float);
+    callback seek-relative(float);
+    callback open-folder();
+    callback add-files();
+    callback dismiss-notice();
+
+    // Keyboard steps go through the same changed/released
+    // flow as a slider drag, so they apply and persist alike.
+    function step-volume(delta: float) {
+        let v = clamp(root.volume + delta, 0, 100);
+        root.adjusting = true;
+        root.volume = v;
+        root.volume-changed(v);
+        root.adjusting = false;
+        root.volume-released(v);
+    }
+
+    function step-tempo(delta: float) {
+        let v = clamp(root.tempo + delta, 50, 150);
+        root.adjusting = true;
+        root.tempo = v;
+        root.tempo-changed(v);
+        root.adjusting = false;
+        root.tempo-released(v);
+    }
+
+    key-scope := ShortcutKeys {
+        has-track: root.has-track;
+        seek-relative(d) => {
+            root.seek-relative(d);
+        }
+        step-volume(d) => {
+            root.step-volume(d);
+        }
+        step-tempo(d) => {
+            root.step-tempo(d);
+        }
+        toggle-playback => {
+            root.toggle-playback();
+        }
+        toggle-mute => {
+            root.toggle-mute();
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                alignment: space-evenly;
+                padding-top: 8px;
+                padding-bottom: 8px;
+
+                RoundButton {
+                    icon: @image-url("icons/folder-fill.svg");
+                    clicked => {
+                        root.open-folder();
+                    }
+                }
+
+                RoundButton {
+                    icon: @image-url("icons/files-fill.svg");
+                    clicked => {
+                        root.add-files();
+                    }
+                }
+            }
+
+            TrackList {
+                vertical-stretch: 1;
+                tracks: root.tracks;
+                current-index: root.current-index;
+                scroll-active <=> root.scroll-active;
+                select-track(i) => {
+                    root.select-track(i);
+                }
+                scrolled => {
+                    root.scrolled();
+                }
+            }
+
+            VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-bottom: 10px;
+
+                PlayerPill {
+                    playing: root.playing;
+                    has-track: root.has-track;
+                    muted: root.muted;
+                    position <=> root.position;
+                    duration: root.duration;
+                    loop-start: root.loop-start;
+                    loop-end: root.loop-end;
+                    seeking <=> root.seeking;
+                    volume <=> root.volume;
+                    tempo <=> root.tempo;
+                    adjusting <=> root.adjusting;
+                    volume-changed(v) => {
+                        root.volume-changed(v);
+                    }
+                    volume-released(v) => {
+                        root.volume-released(v);
+                    }
+                    tempo-changed(v) => {
+                        root.tempo-changed(v);
+                    }
+                    tempo-released(v) => {
+                        root.tempo-released(v);
+                    }
+                    toggle-mute => {
+                        root.toggle-mute();
+                    }
+                    reset-tempo => {
+                        root.reset-tempo();
+                    }
+                    toggle-playback => {
+                        root.toggle-playback();
+                    }
+                    seek(v) => {
+                        root.seek(v);
+                    }
+                    seek-relative(d) => {
+                        root.seek-relative(d);
+                    }
+                    step-volume(d) => {
+                        root.step-volume(d);
+                    }
+                    step-tempo(d) => {
+                        root.step-tempo(d);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 16px;
+        width: parent.width - 32px;
+        height: notice-label.preferred-height + 16px;
+        // Above the player pill (48 px) and its bottom margin.
+        y: parent.height - self.height - 66px;
+        background: #3a3a3a;
+        border-width: 1px;
+        border-color: #555555;
+        border-radius: 8px;
+        opacity: root.notice-visible ? 1 : 0;
+        animate opacity { duration: 200ms; }
+
+        notice-label := Text {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            text: root.notice;
+            color: #eeeeee;
+            wrap: word-wrap;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            enabled: root.notice-visible;
+            clicked => {
+                root.dismiss-notice();
+            }
+        }
+    }
+
+    if root.drop-hover: Rectangle {
+        background: #80808040;
+
+        Text {
+            text: "Drop to open the folder or file";
+            color: #eeeeee;
+            width: 100%;
+            height: 100%;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
