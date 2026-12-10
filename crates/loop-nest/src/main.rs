@@ -402,7 +402,7 @@ fn wire_openers(
                 return;
             };
             let Some(files) = rfd::FileDialog::new()
-                .add_filter("Ogg Vorbis", &["ogg"])
+                .add_filter("Audio", &["ogg", "mp3", "wav", "m4a", "flac"])
                 .pick_files()
             else {
                 return;
