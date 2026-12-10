@@ -280,7 +280,7 @@ export component ShortcutKeys inherits FocusScope {
     in property <bool> has-track;
     callback seek-relative(float);
     callback step-volume(float);
-    callback step-tempo(float);
+    callback step-pitch(float);
     callback toggle-playback();
     callback toggle-mute();
     // Plain up/down arrows: only the popups use them, to step
@@ -309,11 +309,11 @@ export component ShortcutKeys inherits FocusScope {
             return accept;
         }
         if event.text == Key.UpArrow && event.modifiers.shift && !event.modifiers.control {
-            root.step-tempo(1);
+            root.step-pitch(1);
             return accept;
         }
         if event.text == Key.DownArrow && event.modifiers.shift && !event.modifiers.control {
-            root.step-tempo(-1);
+            root.step-pitch(-1);
             return accept;
         }
         if event.text == Key.UpArrow && plain {

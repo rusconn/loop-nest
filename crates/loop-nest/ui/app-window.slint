@@ -33,12 +33,12 @@ export component AppWindow inherits Window {
     // and the seek itself goes out only on release.
     in-out property <bool> seeking: false;
     in-out property <float> volume: 100;
-    in-out property <float> tempo: 100;
+    in-out property <float> pitch: 100;
     // True while a file drag from outside hovers over the window
     // (driven from Rust through the winit event hook: Slint's
     // DropArea does not receive external drops in this version).
     in property <bool> drop-hover: false;
-    // True while a volume/tempo slider is being adjusted: the
+    // True while a volume/pitch slider is being adjusted: the
     // settings sync must not fight the user's hand.
     in-out property <bool> adjusting: false;
     // Transient notice (snackbar) shown above the player.
@@ -50,10 +50,10 @@ export component AppWindow inherits Window {
 
     callback volume-changed(float);
     callback volume-released(float);
-    callback tempo-changed(float);
-    callback tempo-released(float);
+    callback pitch-changed(float);
+    callback pitch-released(float);
     callback toggle-mute();
-    callback reset-tempo();
+    callback reset-pitch();
 
     callback select-track(int);
     callback scrolled();
@@ -75,13 +75,13 @@ export component AppWindow inherits Window {
         root.volume-released(v);
     }
 
-    function step-tempo(delta: float) {
-        let v = clamp(root.tempo + delta, 50, 150);
+    function step-pitch(delta: float) {
+        let v = clamp(root.pitch + delta, 50, 150);
         root.adjusting = true;
-        root.tempo = v;
-        root.tempo-changed(v);
+        root.pitch = v;
+        root.pitch-changed(v);
         root.adjusting = false;
-        root.tempo-released(v);
+        root.pitch-released(v);
     }
 
     key-scope := ShortcutKeys {
@@ -92,8 +92,8 @@ export component AppWindow inherits Window {
         step-volume(d) => {
             root.step-volume(d);
         }
-        step-tempo(d) => {
-            root.step-tempo(d);
+        step-pitch(d) => {
+            root.step-pitch(d);
         }
         toggle-playback => {
             root.toggle-playback();
@@ -151,7 +151,7 @@ export component AppWindow inherits Window {
                     loop-end: root.loop-end;
                     seeking <=> root.seeking;
                     volume <=> root.volume;
-                    tempo <=> root.tempo;
+                    pitch <=> root.pitch;
                     adjusting <=> root.adjusting;
                     volume-changed(v) => {
                         root.volume-changed(v);
@@ -159,17 +159,17 @@ export component AppWindow inherits Window {
                     volume-released(v) => {
                         root.volume-released(v);
                     }
-                    tempo-changed(v) => {
-                        root.tempo-changed(v);
+                    pitch-changed(v) => {
+                        root.pitch-changed(v);
                     }
-                    tempo-released(v) => {
-                        root.tempo-released(v);
+                    pitch-released(v) => {
+                        root.pitch-released(v);
                     }
                     toggle-mute => {
                         root.toggle-mute();
                     }
-                    reset-tempo => {
-                        root.reset-tempo();
+                    reset-pitch => {
+                        root.reset-pitch();
                     }
                     toggle-playback => {
                         root.toggle-playback();
@@ -183,8 +183,8 @@ export component AppWindow inherits Window {
                     step-volume(d) => {
                         root.step-volume(d);
                     }
-                    step-tempo(d) => {
-                        root.step-tempo(d);
+                    step-pitch(d) => {
+                        root.step-pitch(d);
                     }
                 }
             }

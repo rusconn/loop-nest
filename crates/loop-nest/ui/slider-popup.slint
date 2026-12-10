@@ -1,6 +1,6 @@
 import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
 
-// The volume/tempo popup: a vertical slider with a numeric
+// The volume/pitch popup: a vertical slider with a numeric
 // readout and one action button, in a fixed-size shell (the
 // children sit at absolute positions; the shell never resizes).
 // Popups are separate item trees, so the shortcut keys are
@@ -18,7 +18,7 @@ export component SliderPopup inherits PopupWindow {
     callback action-clicked();
     callback seek-relative(float);
     callback step-volume(float);
-    callback step-tempo(float);
+    callback step-pitch(float);
     callback toggle-playback();
     callback toggle-mute();
     callback plain-step(float);
@@ -41,8 +41,8 @@ export component SliderPopup inherits PopupWindow {
         step-volume(d) => {
             root.step-volume(d);
         }
-        step-tempo(d) => {
-            root.step-tempo(d);
+        step-pitch(d) => {
+            root.step-pitch(d);
         }
         toggle-playback => {
             root.toggle-playback();

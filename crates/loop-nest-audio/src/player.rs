@@ -48,7 +48,7 @@ pub(crate) struct Shared {
     /// A resampler pre-built by the worker for a generation, so
     /// the consumer does not build one inside the callback:
     /// (generation, ratio bits, resampler). Built even for
-    /// generations that start in the bypass, so a live tempo
+    /// generations that start in the bypass, so a live pitch
     /// change out of the bypass can adopt it.
     pub(crate) spare: Mutex<Option<(u64, u64, rubato::Async<f32>)>>,
 }
@@ -475,7 +475,7 @@ fn handle_command(
 }
 
 /// Pre-build the resampler a generation may need — for its first
-/// callback when it starts resampled, or for a live tempo change
+/// callback when it starts resampled, or for a live pitch change
 /// out of the bypass — so the consumer never builds one inside
 /// the callback. Construction happens outside the spare lock:
 /// it takes milliseconds, and the consumer may want the lock

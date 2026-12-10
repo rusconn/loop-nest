@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use loop_nest_audio::{Error, Player};
-use loop_nest_core::{PlaybackState, Tempo, Track, TrackSettings, Volume};
+use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
     ConfigStore, Notice, StateStore, TrackEntry, TracksStore, WindowGeometry, app_paths,
 };
@@ -163,7 +163,7 @@ impl Controller {
         } else {
             settings.volume.as_rate()
         };
-        let player = Player::load_and_play(&track.path, region, settings.tempo.as_rate(), gain)?;
+        let player = Player::load_and_play(&track.path, region, settings.pitch.as_rate(), gain)?;
         self.player = Some(player);
         self.current = Some(index);
         Ok(())
@@ -288,20 +288,20 @@ impl Controller {
         self.persist_settings(settings)
     }
 
-    /// Apply a tempo to the player only (a slider drag in
+    /// Apply a pitch to the player only (a slider drag in
     /// progress); it takes effect live at the output.
-    pub fn apply_tempo(&self, tempo: Tempo) {
+    pub fn apply_pitch(&self, pitch: Pitch) {
         if let Some(player) = &self.player {
-            player.set_rate(tempo.as_rate());
+            player.set_rate(pitch.as_rate());
         }
     }
 
-    /// Set the tempo: applied and stored in the current track's
+    /// Set the pitch: applied and stored in the current track's
     /// entry.
-    pub fn set_tempo(&mut self, tempo: Tempo) -> Option<Notice> {
-        self.apply_tempo(tempo);
+    pub fn set_pitch(&mut self, pitch: Pitch) -> Option<Notice> {
+        self.apply_pitch(pitch);
         let mut settings = self.current_settings();
-        settings.tempo = tempo;
+        settings.pitch = pitch;
         self.persist_settings(settings)
     }
 
@@ -373,7 +373,7 @@ impl Controller {
 mod tests {
     use std::fs;
 
-    use loop_nest_core::{Tempo, TrackMetadata, Volume};
+    use loop_nest_core::{Pitch, TrackMetadata, Volume};
 
     use super::*;
     use loop_nest_store::TrackEntry;
@@ -473,7 +473,7 @@ mod tests {
         let controller = controller(tracks, state);
         let settings = controller.settings_for(&track("0123456789abcdef"));
         assert_eq!(settings.volume.get(), 100);
-        assert_eq!(settings.tempo.get(), 100);
+        assert_eq!(settings.pitch.get(), 100);
     }
 
     #[test]
@@ -490,19 +490,19 @@ mod tests {
         let (reloaded, _) = TracksStore::load(tracks_path);
         let saved = reloaded.get("0123456789abcdef").unwrap();
         assert_eq!(saved.volume.get(), 30);
-        assert_eq!(saved.tempo.get(), 100);
+        assert_eq!(saved.pitch.get(), 100);
     }
 
     #[test]
-    fn set_tempo_without_a_track_persists_nothing() {
+    fn set_pitch_without_a_track_persists_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
         let state = StateStore::load(dir.path().join("state.json"));
         let mut controller = controller(tracks, state);
-        let notice = controller.set_tempo(Tempo::new(125));
+        let notice = controller.set_pitch(Pitch::new(125));
         assert!(notice.is_none());
         assert!(controller.tracks.get("0123456789abcdef").is_none());
-        assert_eq!(controller.current_settings().tempo.get(), 100);
+        assert_eq!(controller.current_settings().pitch.get(), 100);
     }
 
     #[test]
@@ -514,7 +514,7 @@ mod tests {
             TrackEntry {
                 settings: TrackSettings {
                     volume: Volume::new(10),
-                    tempo: Tempo::new(80),
+                    pitch: Pitch::new(80),
                 },
                 name: None,
                 title: None,
@@ -524,6 +524,6 @@ mod tests {
         let controller = controller(tracks, state);
         let settings = controller.settings_for(&track("0123456789abcdef"));
         assert_eq!(settings.volume.get(), 10);
-        assert_eq!(settings.tempo.get(), 80);
+        assert_eq!(settings.pitch.get(), 80);
     }
 }

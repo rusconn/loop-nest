@@ -1,10 +1,10 @@
-use crate::{Tempo, Volume};
+use crate::{Pitch, Volume};
 
 /// The settings kept per track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TrackSettings {
     pub volume: Volume,
-    pub tempo: Tempo,
+    pub pitch: Pitch,
 }
 
 #[cfg(test)]
@@ -15,6 +15,6 @@ mod tests {
     fn defaults_are_100_percent() {
         let settings = TrackSettings::default();
         assert_eq!(settings.volume.get(), 100);
-        assert_eq!(settings.tempo.get(), 100);
+        assert_eq!(settings.pitch.get(), 100);
     }
 }

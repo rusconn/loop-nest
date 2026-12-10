@@ -39,7 +39,7 @@ pub(crate) struct Media {
 /// it was anchored at. The OS extrapolates the position from the
 /// anchor, so pushing again is only needed when the state or the
 /// track changes, or when the real position drifts away from the
-/// extrapolation (a seek, a loop wrap, a non-1.0 tempo). Pushing
+/// extrapolation (a seek, a loop wrap, a non-1.0 pitch). Pushing
 /// the live position at every sync makes the OS coalesce the
 /// updates and delay the ones that matter, such as a track
 /// change, by hundreds of milliseconds.
@@ -172,7 +172,7 @@ impl Media {
         let state = controller.playback_state();
         let position = controller.position();
         let rate = if state == Some(PlaybackState::Playing) {
-            controller.current_settings().tempo.as_rate()
+            controller.current_settings().pitch.as_rate()
         } else {
             0.0
         };

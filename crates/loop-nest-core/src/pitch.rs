@@ -1,8 +1,8 @@
-/// Playback tempo in percent: `50..=150` (100 is the original speed).
+/// Playback pitch in percent: `50..=150` (100 is the original speed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Tempo(u8);
+pub struct Pitch(u8);
 
-impl Tempo {
+impl Pitch {
     const MIN: u8 = 50;
     const MAX: u8 = 150;
     const DEFAULT: Self = Self(100);
@@ -23,14 +23,14 @@ impl Tempo {
         self.0
     }
 
-    /// The tempo as a rate multiplier (`100` → `1.0`), for the audio engine.
+    /// The pitch as a rate multiplier (`100` → `1.0`), for the audio engine.
     #[must_use]
     pub fn as_rate(self) -> f64 {
         f64::from(self.0) / 100.0
     }
 }
 
-impl Default for Tempo {
+impl Default for Pitch {
     fn default() -> Self {
         Self::DEFAULT
     }
@@ -42,10 +42,10 @@ mod tests {
 
     #[test]
     fn clamps_into_range() {
-        assert_eq!(Tempo::new(125).get(), 125);
-        assert_eq!(Tempo::new(10).get(), 50);
-        assert_eq!(Tempo::new(300).get(), 150);
-        assert_eq!(Tempo::default().get(), 100);
-        assert!((Tempo::new(125).as_rate() - 1.25).abs() < f64::EPSILON);
+        assert_eq!(Pitch::new(125).get(), 125);
+        assert_eq!(Pitch::new(10).get(), 50);
+        assert_eq!(Pitch::new(300).get(), 150);
+        assert_eq!(Pitch::default().get(), 100);
+        assert!((Pitch::new(125).as_rate() - 1.25).abs() < f64::EPSILON);
     }
 }

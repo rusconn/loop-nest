@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Reduce buttons area height
+- Rename the tempo control to pitch, with a tuning-fork icon; `tracks.json` moves to format version 2 and version 1 files migrate automatically
 
 ## [0.1.0] - 2026-12-09
 

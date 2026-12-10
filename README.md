@@ -6,8 +6,8 @@ LoopNest is a music player built around Ogg loop tags. When a track carries loop
 
 - **Precise seamless looping** — loops the `LOOPSTART` / `LOOPLENGTH` (or `LOOPEND`) section with no gap or click at the join; tracks without loop tags loop as a whole.
 - **Smooth playback** — click-free seeks, pauses, and track changes.
-- **Volume and tempo adjustment** — tempo from 50% to 150%, applied live while playing, with no click, gap, or stutter.
-- **Automatic per-track memory** — volume and tempo are saved per track and restored the next time it plays.
+- **Volume and pitch adjustment** — pitch from 50% to 150%, applied live while playing, with no click, gap, or stutter.
+- **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
 - **macOS media integration** — works with the media keys, Control Center, and AirPods controls.
 - **Memory efficient** — a native app with a small footprint.
 
@@ -34,7 +34,7 @@ LoopNest is a music player built around Ogg loop tags. When a track carries loop
 | ------------------- | ----------------------------- |
 | `←` / `→`           | Seek back / forward 5 seconds |
 | `Cmd` + `↑` / `↓`   | Volume ±5                     |
-| `Shift` + `↑` / `↓` | Tempo ±1%                     |
+| `Shift` + `↑` / `↓` | Pitch ±1%                     |
 | `Space` or `p`      | Play / pause                  |
 | `m`                 | Mute                          |
 

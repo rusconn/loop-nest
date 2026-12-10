@@ -39,9 +39,9 @@ pub(crate) fn build_resampler(ratio: f64, channels: usize) -> rubato::Async<f32>
         interpolation: rubato::SincInterpolationType::Cubic,
         window: rubato::WindowFunction::BlackmanHarris2,
     };
-    // The ratio changes at runtime (live tempo): allow it to roam
+    // The ratio changes at runtime (live pitch): allow it to roam
     // a factor of 4 around the construction ratio, which covers
-    // the app's whole tempo range from any starting point.
+    // the app's whole pitch range from any starting point.
     rubato::Async::<f32>::new_sinc(
         ratio,
         4.0,
@@ -437,7 +437,7 @@ impl Consumer {
                     // Beyond the roam range around the construction
                     // ratio: rebuild at the new ratio, primed from
                     // whatever input is still staged. (The app's
-                    // tempo range never reaches this.)
+                    // pitch range never reaches this.)
                     Err(_) => self.rebuild_resampler(ratio),
                 }
             }
@@ -526,7 +526,7 @@ impl Consumer {
     /// Adopt the worker's pre-built resampler for this generation
     /// whatever ratio it was built at, re-aiming it at `ratio`:
     /// the construction roam (a factor of 4) covers the app's
-    /// whole tempo range from any starting ratio. Builds one when
+    /// whole pitch range from any starting ratio. Builds one when
     /// no spare is waiting (the headless driver builds its own
     /// spares; a rate changed between the build and now can also
     /// leave the slot empty or stale).

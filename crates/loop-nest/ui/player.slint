@@ -2,7 +2,7 @@ import { IconButton, SeekBar } from "widgets.slint";
 import { SliderPopup } from "slider-popup.slint";
 
 // The player pill: transport button, seek bar, time readout,
-// and the volume/tempo popup buttons.
+// and the volume/pitch popup buttons.
 export component PlayerPill inherits Rectangle {
     in property <bool> playing: false;
     in property <bool> has-track: false;
@@ -14,22 +14,22 @@ export component PlayerPill inherits Rectangle {
     in property <float> loop-end: -1;
     in-out property <bool> seeking: false;
     in-out property <float> volume: 100;
-    in-out property <float> tempo: 100;
-    // True while a volume/tempo slider is being adjusted: the
+    in-out property <float> pitch: 100;
+    // True while a volume/pitch slider is being adjusted: the
     // settings sync must not fight the user's hand.
     in-out property <bool> adjusting: false;
 
     callback volume-changed(float);
     callback volume-released(float);
-    callback tempo-changed(float);
-    callback tempo-released(float);
+    callback pitch-changed(float);
+    callback pitch-released(float);
     callback toggle-mute();
-    callback reset-tempo();
+    callback reset-pitch();
     callback toggle-playback();
     callback seek(float);
     callback seek-relative(float);
     callback step-volume(float);
-    callback step-tempo(float);
+    callback step-pitch(float);
 
     height: 44px;
     background: #1b1b1b;
@@ -106,7 +106,7 @@ export component PlayerPill inherits Rectangle {
             icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
             enabled: root.has-track;
             clicked => {
-                tempo-popup.close();
+                pitch-popup.close();
                 vol-popup.show();
             }
 
@@ -133,8 +133,8 @@ export component PlayerPill inherits Rectangle {
                 step-volume(d) => {
                     root.step-volume(d);
                 }
-                step-tempo(d) => {
-                    root.step-tempo(d);
+                step-pitch(d) => {
+                    root.step-pitch(d);
                 }
                 toggle-playback => {
                     root.toggle-playback();
@@ -151,30 +151,30 @@ export component PlayerPill inherits Rectangle {
         Rectangle { width: 2px; }
 
         IconButton {
-            icon: @image-url("icons/metronome.svg");
+            icon: @image-url("icons/tuning-fork.svg");
             enabled: root.has-track;
             clicked => {
                 vol-popup.close();
-                tempo-popup.show();
+                pitch-popup.show();
             }
 
-            tempo-popup := SliderPopup {
+            pitch-popup := SliderPopup {
                 has-track: root.has-track;
                 minimum: 50;
                 maximum: 150;
-                value <=> root.tempo;
-                value-text: "\{round(root.tempo)}";
-                action-icon: @image-url("icons/metronome.svg");
+                value <=> root.pitch;
+                value-text: "\{round(root.pitch)}";
+                action-icon: @image-url("icons/tuning-fork.svg");
                 changed(v) => {
                     root.adjusting = true;
-                    root.tempo-changed(v);
+                    root.pitch-changed(v);
                 }
                 released(v) => {
                     root.adjusting = false;
-                    root.tempo-released(v);
+                    root.pitch-released(v);
                 }
                 action-clicked => {
-                    root.reset-tempo();
+                    root.reset-pitch();
                 }
                 seek-relative(d) => {
                     root.seek-relative(d);
@@ -182,8 +182,8 @@ export component PlayerPill inherits Rectangle {
                 step-volume(d) => {
                     root.step-volume(d);
                 }
-                step-tempo(d) => {
-                    root.step-tempo(d);
+                step-pitch(d) => {
+                    root.step-pitch(d);
                 }
                 toggle-playback => {
                     root.toggle-playback();
@@ -192,7 +192,7 @@ export component PlayerPill inherits Rectangle {
                     root.toggle-mute();
                 }
                 plain-step(d) => {
-                    root.step-tempo(d);
+                    root.step-pitch(d);
                 }
             }
         }

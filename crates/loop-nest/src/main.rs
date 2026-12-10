@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, time::Dura
 use slint::{ModelRc, Timer, TimerMode, VecModel};
 
 use loop_nest_app::Controller;
-use loop_nest_core::{Tempo, Track, Volume};
+use loop_nest_core::{Pitch, Track, Volume};
 
 #[cfg(target_os = "macos")]
 #[allow(unexpected_cfgs)] // objc 0.2 macros test cfg(cargo-clippy)
@@ -166,7 +166,7 @@ fn sync_transport(window: &AppWindow, controller: &Controller) {
     if !window.get_adjusting() {
         let settings = controller.current_settings();
         window.set_volume(f32::from(settings.volume.get()));
-        window.set_tempo(f32::from(settings.tempo.get()));
+        window.set_pitch(f32::from(settings.pitch.get()));
     }
     let (loop_start, loop_end) = loop_range(controller);
     window.set_loop_start(loop_start);
@@ -305,24 +305,24 @@ fn wire_settings(
         }
     });
 
-    window.on_tempo_changed({
+    window.on_pitch_changed({
         let controller = controller.clone();
         let weak = window.as_weak();
         move |value| {
-            // The tempo moves in steps of 1 percent: snap the
+            // The pitch moves in steps of 1 percent: snap the
             // slider itself so the drag lands on a step. The new
             // rate applies live at the player's output.
             let value = value.round();
             if let Some(window) = weak.upgrade() {
-                window.set_tempo(value);
+                window.set_pitch(value);
             }
             controller
                 .borrow()
-                .apply_tempo(Tempo::new(to_percent(value)));
+                .apply_pitch(Pitch::new(to_percent(value)));
         }
     });
 
-    window.on_tempo_released({
+    window.on_pitch_released({
         let controller = controller.clone();
         let notifier = notifier.clone();
         let weak = window.as_weak();
@@ -332,7 +332,7 @@ fn wire_settings(
             };
             if let Some(notice) = controller
                 .borrow_mut()
-                .set_tempo(Tempo::new(to_percent(value)))
+                .set_pitch(Pitch::new(to_percent(value)))
             {
                 notifier.show(&window, &notice.to_string());
             }
@@ -352,7 +352,7 @@ fn wire_settings(
         }
     });
 
-    window.on_reset_tempo({
+    window.on_reset_pitch({
         let controller = controller.clone();
         let notifier = notifier.clone();
         let weak = window.as_weak();
@@ -360,7 +360,7 @@ fn wire_settings(
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            if let Some(notice) = controller.borrow_mut().set_tempo(Tempo::new(100)) {
+            if let Some(notice) = controller.borrow_mut().set_pitch(Pitch::new(100)) {
                 notifier.show(&window, &notice.to_string());
             }
             sync_transport(&window, &controller.borrow());

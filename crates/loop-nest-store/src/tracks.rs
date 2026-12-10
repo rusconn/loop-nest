@@ -1,14 +1,14 @@
-//! `tracks.json`: the per-track volume and tempo.
+//! `tracks.json`: the per-track volume and pitch.
 
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use loop_nest_core::{Tempo, TrackSettings, Volume};
+use loop_nest_core::{Pitch, TrackSettings, Volume};
 
 use crate::{Notice, fileio};
 
-const CURRENT_VERSION: u32 = 1;
+const CURRENT_VERSION: u32 = 2;
 
 /// The save-side view of the file: borrows the entries, so
 /// saving allocates no string copies.
@@ -21,7 +21,7 @@ struct TracksFileRef<'a> {
 #[derive(Serialize)]
 struct EntryDtoRef<'a> {
     volume: u64,
-    tempo: u64,
+    pitch: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -32,8 +32,12 @@ struct EntryDtoRef<'a> {
 struct EntryDto {
     #[serde(default = "hundred")]
     volume: u64,
-    #[serde(default = "hundred")]
-    tempo: u64,
+    // Version 1 files call the pitch "tempo"; which key applies is
+    // decided by the file version, the other is ignored.
+    #[serde(default)]
+    tempo: Option<u64>,
+    #[serde(default)]
+    pitch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,8 +93,8 @@ impl TracksStore {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
             return Self::quarantine(path);
         };
-        match value.get("version").and_then(serde_json::Value::as_u64) {
-            Some(version) if version == u64::from(CURRENT_VERSION) => {}
+        let file_version = match value.get("version").and_then(serde_json::Value::as_u64) {
+            Some(version) if version == 1 || version == u64::from(CURRENT_VERSION) => version,
             Some(version) if version > u64::from(CURRENT_VERSION) => {
                 let found = u32::try_from(version).unwrap_or(u32::MAX);
                 return (
@@ -103,7 +107,7 @@ impl TracksStore {
                 );
             }
             _ => return Self::quarantine(path),
-        }
+        };
         let mut entries = BTreeMap::new();
         if let Some(object) = value.get("tracks").and_then(serde_json::Value::as_object) {
             for (key, entry_value) in object {
@@ -113,12 +117,17 @@ impl TracksStore {
                 let Ok(dto) = serde_json::from_value::<EntryDto>(entry_value.clone()) else {
                     continue;
                 };
+                let pitch = if file_version == 1 {
+                    dto.tempo
+                } else {
+                    dto.pitch
+                };
                 entries.insert(
                     key.clone(),
                     TrackEntry {
                         settings: TrackSettings {
                             volume: Volume::new(dto.volume),
-                            tempo: Tempo::new(dto.tempo),
+                            pitch: Pitch::new(pitch.unwrap_or(100)),
                         },
                         name: dto.name,
                         title: dto.title,
@@ -183,7 +192,7 @@ impl TracksStore {
                         key.as_str(),
                         EntryDtoRef {
                             volume: u64::from(entry.settings.volume.get()),
-                            tempo: u64::from(entry.settings.tempo.get()),
+                            pitch: u64::from(entry.settings.pitch.get()),
                             name: entry.name.as_deref(),
                             title: entry.title.as_deref(),
                         },
@@ -256,7 +265,7 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         let settings = loaded.get(KEY).expect("entry survives the round trip");
         assert_eq!(settings.volume.get(), 40);
-        assert_eq!(settings.tempo.get(), 100);
+        assert_eq!(settings.pitch.get(), 100);
     }
 
     #[test]
@@ -311,9 +320,48 @@ mod tests {
         assert_eq!(store.len(), 2, "only the well-formed entries load");
         assert_eq!(store.get("0123456789abcdef").unwrap().volume.get(), 30);
         assert_eq!(
+            store.get("0123456789abcdef").unwrap().pitch.get(),
+            120,
+            "a version 1 entry's tempo loads as its pitch"
+        );
+        assert_eq!(
             store.get("aaaaaaaaaaaaaaaa").unwrap().volume.get(),
             100,
             "out-of-range values are clamped, not dropped"
         );
+    }
+
+    #[test]
+    fn version_1_migrates_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tracks.json");
+        fs::write(
+            &path,
+            r#"{"version": 1, "tracks": {
+                "0123456789abcdef": {"volume": 30, "tempo": 120}
+            }}"#,
+        )
+        .unwrap();
+        let (store, notice) = TracksStore::load(path.clone());
+        assert_eq!(notice, None);
+        assert!(!store.read_only);
+        assert_eq!(store.get(KEY).unwrap().pitch.get(), 120);
+        assert_eq!(store.save(), None);
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("\"version\": 2"),
+            "saved as version 2: {text}"
+        );
+        assert!(
+            text.contains("\"pitch\": 120"),
+            "saved with the pitch key: {text}"
+        );
+        assert!(!text.contains("tempo"), "no tempo key remains: {text}");
+
+        let (reloaded, notice) = TracksStore::load(path);
+        assert_eq!(notice, None);
+        assert_eq!(reloaded.get(KEY).unwrap().volume.get(), 30);
+        assert_eq!(reloaded.get(KEY).unwrap().pitch.get(), 120);
     }
 }
