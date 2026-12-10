@@ -152,6 +152,10 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             icon: @image-url("icons/tuning-fork.svg");
+            // Blue while this track's pitch is off the default:
+            // the one saved setting that is otherwise invisible.
+            // The volume announces itself, so it stays plain.
+            active: root.pitch != 100;
             enabled: root.has-track;
             clicked => {
                 vol-popup.close();
@@ -165,6 +169,7 @@ export component PlayerPill inherits Rectangle {
                 value <=> root.pitch;
                 value-text: "\{round(root.pitch)}";
                 action-icon: @image-url("icons/tuning-fork.svg");
+                action-active: root.pitch != 100;
                 changed(v) => {
                     root.adjusting = true;
                     root.pitch-changed(v);

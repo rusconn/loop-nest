@@ -13,6 +13,7 @@ export component SliderPopup inherits PopupWindow {
     in-out property <float> value: 0;
     in property <string> value-text: "";
     in property <image> action-icon;
+    in property <bool> action-active: false;
     callback changed(float);
     callback released(float);
     callback action-clicked();
@@ -90,6 +91,7 @@ export component SliderPopup inherits PopupWindow {
                 x: 8px;
                 y: 161px;
                 icon: root.action-icon;
+                active: root.action-active;
                 clicked => {
                     root.action-clicked();
                 }
@@ -102,7 +104,7 @@ export component SliderPopup inherits PopupWindow {
         height: 8px;
         x: (parent.width - self.width) / 2;
         y: 198px;
-        fill: #2d2d2d;
+        fill: #333333;
         commands: "M 0 0 L 14 0 L 7 8 Z";
     }
 }

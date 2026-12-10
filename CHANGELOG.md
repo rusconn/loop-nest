@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The pitch icon now turns blue while the current track's pitch differs from the default (100), matching the search button's tint while a filter is active
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

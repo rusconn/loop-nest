@@ -31,6 +31,9 @@ export component RoundButton inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <bool> enabled: true;
+    // The same toggled-on look as RoundButton's: the icon turns
+    // blue while a non-default state is in effect.
+    in property <bool> active: false;
     callback clicked();
 
     width: 28px;
@@ -41,7 +44,7 @@ export component IconButton inherits Rectangle {
 
     Image {
         source: root.icon;
-        colorize: #e2e2e2;
+        colorize: root.active ? #8bbdf9 : #e2e2e2;
         width: 20px;
         height: 20px;
         x: (parent.width - self.width) / 2;
