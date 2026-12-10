@@ -1796,11 +1796,11 @@ The GNU General Public License does not permit incorporating your program into p
 ### GNU General Public License v3.0 or later
 
 Used by:
-- [loop-nest 0.1.0](https://crates.io/crates/loop-nest)
-- [loop-nest-app 0.1.0](https://crates.io/crates/loop-nest-app)
-- [loop-nest-audio 0.1.0](https://crates.io/crates/loop-nest-audio)
-- [loop-nest-core 0.1.0](https://crates.io/crates/loop-nest-core)
-- [loop-nest-store 0.1.0](https://crates.io/crates/loop-nest-store)
+- [loop-nest 0.2.0](https://crates.io/crates/loop-nest)
+- [loop-nest-app 0.2.0](https://crates.io/crates/loop-nest-app)
+- [loop-nest-audio 0.2.0](https://crates.io/crates/loop-nest-audio)
+- [loop-nest-core 0.2.0](https://crates.io/crates/loop-nest-core)
+- [loop-nest-store 0.2.0](https://crates.io/crates/loop-nest-store)
 
 ```
 GNU GENERAL PUBLIC LICENSE

@@ -2541,7 +2541,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loop-nest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "block",
  "core-graphics 0.25.0",
@@ -2557,7 +2557,7 @@ dependencies = [
 
 [[package]]
 name = "loop-nest-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "loop-nest-audio",
  "loop-nest-core",
@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "loop-nest-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "libc",
@@ -2580,11 +2580,11 @@ dependencies = [
 
 [[package]]
 name = "loop-nest-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "loop-nest-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "loop-nest-core",
