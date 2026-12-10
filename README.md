@@ -1,6 +1,6 @@
 # LoopNest
 
-LoopNest is a music player built around Ogg loop tags. When a track carries loop tags, the tagged section repeats seamlessly and sample-accurately.
+LoopNest is a music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
 
 ## Features
 
