@@ -275,6 +275,9 @@ fn wire_settings(
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
 ) {
+    let volume_timer = Rc::new(Timer::default());
+    let pitch_timer = Rc::new(Timer::default());
+
     window.on_volume_changed({
         let controller = controller.clone();
         let weak = window.as_weak();
@@ -298,8 +301,12 @@ fn wire_settings(
     window.on_volume_released({
         let controller = controller.clone();
         let notifier = notifier.clone();
+        let volume_timer = volume_timer.clone();
         let weak = window.as_weak();
         move |value| {
+            // The immediate save in the controller supersedes a
+            // deferred stepped one; its timer has nothing to do.
+            volume_timer.stop();
             let Some(window) = weak.upgrade() else {
                 return;
             };
@@ -312,6 +319,8 @@ fn wire_settings(
             }
         }
     });
+
+    wire_volume_stepped(window, controller, notifier, &volume_timer);
 
     window.on_pitch_changed({
         let controller = controller.clone();
@@ -333,8 +342,12 @@ fn wire_settings(
     window.on_pitch_released({
         let controller = controller.clone();
         let notifier = notifier.clone();
+        let pitch_timer = pitch_timer.clone();
         let weak = window.as_weak();
         move |value| {
+            // The immediate save supersedes a deferred stepped
+            // one, as in on_volume_released.
+            pitch_timer.stop();
             let Some(window) = weak.upgrade() else {
                 return;
             };
@@ -346,6 +359,8 @@ fn wire_settings(
             }
         }
     });
+
+    wire_pitch_stepped(window, controller, notifier, &pitch_timer);
 
     window.on_toggle_mute({
         let controller = controller.clone();
@@ -372,6 +387,91 @@ fn wire_settings(
                 notifier.show(&window, &notice.to_string());
             }
             sync_transport(&window, &controller.borrow());
+        }
+    });
+}
+
+/// Keyboard steps defer their save in the controller; this
+/// restarts the settle timer that commits it, so a repeat
+/// burst lands as one save of the final value.
+fn wire_volume_stepped(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    notifier: &Rc<Notifier>,
+    timer: &Rc<Timer>,
+) {
+    window.on_volume_stepped({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let timer = timer.clone();
+        let weak = window.as_weak();
+        move |value| {
+            let Some(target) = controller.borrow().save_target() else {
+                return;
+            };
+            let volume = Volume::new(to_percent(snap_volume(value)));
+            let notice = controller.borrow_mut().defer_volume(target, volume);
+            if let Some(notice) = notice
+                && let Some(window) = weak.upgrade()
+            {
+                notifier.show(&window, &notice.to_string());
+            }
+            let controller = controller.clone();
+            let notifier = notifier.clone();
+            let weak = weak.clone();
+            timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(300),
+                move || {
+                    let notice = controller.borrow_mut().commit_volume();
+                    if let Some(notice) = notice
+                        && let Some(window) = weak.upgrade()
+                    {
+                        notifier.show(&window, &notice.to_string());
+                    }
+                },
+            );
+        }
+    });
+}
+
+fn wire_pitch_stepped(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    notifier: &Rc<Notifier>,
+    timer: &Rc<Timer>,
+) {
+    window.on_pitch_stepped({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let timer = timer.clone();
+        let weak = window.as_weak();
+        move |value| {
+            let Some(target) = controller.borrow().save_target() else {
+                return;
+            };
+            let pitch = Pitch::new(to_percent(value.round()));
+            let notice = controller.borrow_mut().defer_pitch(target, pitch);
+            if let Some(notice) = notice
+                && let Some(window) = weak.upgrade()
+            {
+                notifier.show(&window, &notice.to_string());
+            }
+            let controller = controller.clone();
+            let notifier = notifier.clone();
+            let weak = weak.clone();
+            timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(300),
+                move || {
+                    let notice = controller.borrow_mut().commit_pitch();
+                    if let Some(notice) = notice
+                        && let Some(window) = weak.upgrade()
+                    {
+                        notifier.show(&window, &notice.to_string());
+                    }
+                },
+            );
         }
     });
 }
@@ -697,5 +797,8 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    window.run()
+    let result = window.run();
+    // Keyboard steps taken just before the quit still land.
+    controller.borrow_mut().flush_deferred();
+    result
 }

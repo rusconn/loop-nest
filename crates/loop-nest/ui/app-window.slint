@@ -61,8 +61,10 @@ export component AppWindow inherits Window {
 
     callback volume-changed(float);
     callback volume-released(float);
+    callback volume-stepped(float);
     callback pitch-changed(float);
     callback pitch-released(float);
+    callback pitch-stepped(float);
     callback toggle-mute();
     callback reset-pitch();
 
@@ -81,15 +83,16 @@ export component AppWindow inherits Window {
     callback add-files();
     callback dismiss-notice();
 
-    // Keyboard steps go through the same changed/released
-    // flow as a slider drag, so they apply and persist alike.
+    // Keyboard steps apply like a slider drag's changed, but
+    // persist through the stepped callbacks: a key repeat burst
+    // settles into one debounced save instead of one per event.
     function step-volume(delta: float) {
         let v = clamp(root.volume + delta, 0, 100);
         root.adjusting = true;
         root.volume = v;
         root.volume-changed(v);
         root.adjusting = false;
-        root.volume-released(v);
+        root.volume-stepped(v);
     }
 
     function step-pitch(delta: float) {
@@ -98,7 +101,7 @@ export component AppWindow inherits Window {
         root.pitch = v;
         root.pitch-changed(v);
         root.adjusting = false;
-        root.pitch-released(v);
+        root.pitch-stepped(v);
     }
 
     function open-search() {

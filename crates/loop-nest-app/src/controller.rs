@@ -14,6 +14,23 @@ use crate::{
     search,
 };
 
+/// The track a settings save belongs to, with the entry
+/// metadata the save stores alongside the settings. Taken from
+/// the current track by `Controller::save_target`; a debounced
+/// save carries one until it fires.
+pub struct SaveTarget {
+    id: String,
+    name: Option<String>,
+    title: Option<String>,
+}
+
+impl SaveTarget {
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
 pub struct Controller {
     tracks: TracksStore,
     state: StateStore,
@@ -25,6 +42,8 @@ pub struct Controller {
     current: Option<usize>,
     player: Option<Player>,
     muted: bool,
+    pending_volume: Option<(SaveTarget, Volume)>,
+    pending_pitch: Option<(SaveTarget, Pitch)>,
 }
 
 impl Controller {
@@ -53,6 +72,8 @@ impl Controller {
             current: None,
             player: None,
             muted: false,
+            pending_volume: None,
+            pending_pitch: None,
         };
         let stored = controller.state.state.library.clone();
         if stored.is_empty() {
@@ -301,11 +322,26 @@ impl Controller {
     }
 
     /// The settings in effect now: the current track's, or the
-    /// defaults when nothing is selected.
+    /// defaults when nothing is selected. A deferred save for
+    /// the current track is already in effect, so it wins over
+    /// the stored entry it has not reached yet.
     #[must_use]
     pub fn current_settings(&self) -> TrackSettings {
-        self.current()
-            .map_or_else(TrackSettings::default, |track| self.settings_for(track))
+        let Some(track) = self.current() else {
+            return TrackSettings::default();
+        };
+        let mut settings = self.settings_for(track);
+        if let Some((target, volume)) = &self.pending_volume
+            && target.id == track.id
+        {
+            settings.volume = *volume;
+        }
+        if let Some((target, pitch)) = &self.pending_pitch
+            && target.id == track.id
+        {
+            settings.pitch = *pitch;
+        }
+        settings
     }
 
     /// Apply a volume to the playing track without persisting it
@@ -338,6 +374,8 @@ impl Controller {
     /// Set the volume: applied and stored in the current track's
     /// entry.
     pub fn set_volume(&mut self, volume: Volume) -> Option<Notice> {
+        // An immediate save supersedes a deferred one.
+        self.pending_volume.take();
         self.apply_volume(volume);
         let mut settings = self.current_settings();
         settings.volume = volume;
@@ -355,6 +393,8 @@ impl Controller {
     /// Set the pitch: applied and stored in the current track's
     /// entry.
     pub fn set_pitch(&mut self, pitch: Pitch) -> Option<Notice> {
+        // An immediate save supersedes a deferred one.
+        self.pending_pitch.take();
         self.apply_pitch(pitch);
         let mut settings = self.current_settings();
         settings.pitch = pitch;
@@ -362,16 +402,99 @@ impl Controller {
     }
 
     fn persist_settings(&mut self, settings: TrackSettings) -> Option<Notice> {
+        let target = self.save_target()?;
+        self.write_entry(&target, settings)
+    }
+
+    /// The current track as the target of a settings save: its
+    /// id, and the name and title stored alongside the settings.
+    /// A debounced save holds on to one, to find its track again
+    /// after the selection has moved on.
+    #[must_use]
+    pub fn save_target(&self) -> Option<SaveTarget> {
         let track = self.current()?;
+        Some(SaveTarget {
+            id: track.id.clone(),
+            name: track
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            title: track.metadata.title.clone(),
+        })
+    }
+
+    /// Set the volume of the target track's entry. The stored
+    /// entry is re-read first, so a save of the pitch that
+    /// landed in the meantime is not rolled back.
+    pub fn set_volume_for(&mut self, target: &SaveTarget, volume: Volume) -> Option<Notice> {
+        let mut settings = self.tracks.get(&target.id).unwrap_or_default();
+        settings.volume = volume;
+        self.write_entry(target, settings)
+    }
+
+    /// Set the pitch of the target track's entry, as
+    /// `set_volume_for` does for the volume.
+    pub fn set_pitch_for(&mut self, target: &SaveTarget, pitch: Pitch) -> Option<Notice> {
+        let mut settings = self.tracks.get(&target.id).unwrap_or_default();
+        settings.pitch = pitch;
+        self.write_entry(target, settings)
+    }
+
+    /// Defer a volume save (a keyboard step): the value is in
+    /// effect through `current_settings` right away, and
+    /// `commit_volume` writes it out once the burst settles. A
+    /// save still pending for another track is written out
+    /// first, so replacing it loses nothing.
+    pub fn defer_volume(&mut self, target: SaveTarget, volume: Volume) -> Option<Notice> {
+        let target_id = target.id().to_owned();
+        let replaced = self.pending_volume.replace((target, volume));
+        if let Some((old_target, old_volume)) = replaced
+            && old_target.id() != target_id
+        {
+            return self.set_volume_for(&old_target, old_volume);
+        }
+        None
+    }
+
+    /// Defer a pitch save, as `defer_volume` does for the
+    /// volume.
+    pub fn defer_pitch(&mut self, target: SaveTarget, pitch: Pitch) -> Option<Notice> {
+        let target_id = target.id().to_owned();
+        let replaced = self.pending_pitch.replace((target, pitch));
+        if let Some((old_target, old_pitch)) = replaced
+            && old_target.id() != target_id
+        {
+            return self.set_pitch_for(&old_target, old_pitch);
+        }
+        None
+    }
+
+    /// Write out a deferred volume save, if one is pending.
+    pub fn commit_volume(&mut self) -> Option<Notice> {
+        let (target, volume) = self.pending_volume.take()?;
+        self.set_volume_for(&target, volume)
+    }
+
+    /// Write out a deferred pitch save, if one is pending.
+    pub fn commit_pitch(&mut self) -> Option<Notice> {
+        let (target, pitch) = self.pending_pitch.take()?;
+        self.set_pitch_for(&target, pitch)
+    }
+
+    /// Write out any deferred saves (the app is exiting, so a
+    /// step taken just before the quit still lands).
+    pub fn flush_deferred(&mut self) {
+        self.commit_volume();
+        self.commit_pitch();
+    }
+
+    fn write_entry(&mut self, target: &SaveTarget, settings: TrackSettings) -> Option<Notice> {
         self.tracks.set(
-            track.id.clone(),
+            target.id.clone(),
             TrackEntry {
                 settings,
-                name: track
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned()),
-                title: track.metadata.title.clone(),
+                name: target.name.clone(),
+                title: target.title.clone(),
             },
         );
         self.tracks.save()
@@ -466,6 +589,8 @@ mod tests {
             current: None,
             player: None,
             muted: false,
+            pending_volume: None,
+            pending_pitch: None,
         }
     }
 
@@ -580,6 +705,110 @@ mod tests {
         let saved = reloaded.get("0123456789abcdef").unwrap();
         assert_eq!(saved.volume.get(), 30);
         assert_eq!(saved.pitch.get(), 100);
+    }
+
+    #[test]
+    fn set_volume_for_finds_its_track_after_the_selection_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracks_path = dir.path().join("tracks.json");
+        let (tracks, _) = TracksStore::load(tracks_path.clone());
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.library.push(track("fedcba9876543210"));
+        controller.visible = vec![0, 1];
+        controller.current = Some(0);
+        let target = controller.save_target().unwrap();
+        // The selection moves on before the debounced save fires.
+        controller.current = Some(1);
+        let notice = controller.set_volume_for(&target, Volume::new(30));
+        assert!(notice.is_none());
+        let (reloaded, _) = TracksStore::load(tracks_path);
+        let saved = reloaded.get("0123456789abcdef").unwrap();
+        assert_eq!(saved.volume.get(), 30);
+        assert!(reloaded.get("fedcba9876543210").is_none());
+    }
+
+    #[test]
+    fn set_volume_for_keeps_the_stored_pitch() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracks_path = dir.path().join("tracks.json");
+        let (tracks, _) = TracksStore::load(tracks_path.clone());
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.current = Some(0);
+        let target = controller.save_target().unwrap();
+        controller.set_pitch(Pitch::new(125));
+        controller.set_volume_for(&target, Volume::new(30));
+        let (reloaded, _) = TracksStore::load(tracks_path);
+        let saved = reloaded.get("0123456789abcdef").unwrap();
+        assert_eq!(saved.volume.get(), 30);
+        assert_eq!(saved.pitch.get(), 125);
+    }
+
+    #[test]
+    fn deferred_volume_is_in_effect_before_it_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracks_path = dir.path().join("tracks.json");
+        let (tracks, _) = TracksStore::load(tracks_path.clone());
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.current = Some(0);
+        let target = controller.save_target().unwrap();
+        controller.defer_volume(target, Volume::new(30));
+        assert_eq!(controller.current_settings().volume.get(), 30);
+        let (stored, _) = TracksStore::load(tracks_path.clone());
+        assert!(stored.get("0123456789abcdef").is_none());
+        controller.commit_volume();
+        let (stored, _) = TracksStore::load(tracks_path);
+        let saved = stored.get("0123456789abcdef").unwrap();
+        assert_eq!(saved.volume.get(), 30);
+    }
+
+    #[test]
+    fn deferred_save_for_another_track_is_written_when_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracks_path = dir.path().join("tracks.json");
+        let (tracks, _) = TracksStore::load(tracks_path.clone());
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.library.push(track("fedcba9876543210"));
+        controller.visible = vec![0, 1];
+        controller.current = Some(0);
+        let target = controller.save_target().unwrap();
+        controller.defer_volume(target, Volume::new(30));
+        controller.current = Some(1);
+        // The first track's deferred value does not leak into
+        // the second track's settings in effect.
+        assert_eq!(controller.current_settings().volume.get(), 100);
+        let target = controller.save_target().unwrap();
+        controller.defer_volume(target, Volume::new(40));
+        assert_eq!(controller.current_settings().volume.get(), 40);
+        let (stored, _) = TracksStore::load(tracks_path.clone());
+        let first = stored.get("0123456789abcdef").unwrap();
+        assert_eq!(first.volume.get(), 30);
+        assert!(stored.get("fedcba9876543210").is_none());
+        controller.commit_volume();
+        let (stored, _) = TracksStore::load(tracks_path);
+        let second = stored.get("fedcba9876543210").unwrap();
+        assert_eq!(second.volume.get(), 40);
+    }
+
+    #[test]
+    fn immediate_set_volume_supersedes_a_deferred_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracks_path = dir.path().join("tracks.json");
+        let (tracks, _) = TracksStore::load(tracks_path.clone());
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.current = Some(0);
+        let target = controller.save_target().unwrap();
+        controller.defer_volume(target, Volume::new(30));
+        controller.set_volume(Volume::new(70));
+        // Nothing is left to commit: the drag's value stands.
+        controller.commit_volume();
+        let (stored, _) = TracksStore::load(tracks_path);
+        let saved = stored.get("0123456789abcdef").unwrap();
+        assert_eq!(saved.volume.get(), 70);
     }
 
     #[test]
