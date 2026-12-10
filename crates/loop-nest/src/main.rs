@@ -1,8 +1,14 @@
-use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
 
 use slint::{ModelRc, Timer, TimerMode, VecModel};
 
-use loop_nest_app::Controller;
+use loop_nest_app::{Controller, cocoa_key_edit};
 use loop_nest_core::{Pitch, Track, Volume};
 
 #[cfg(target_os = "macos")]
@@ -64,13 +70,15 @@ fn display_title(track: &Track) -> String {
 
 fn track_rows(controller: &Controller) -> Vec<TrackRow> {
     controller
-        .tracks()
+        .visible()
         .iter()
-        .enumerate()
-        .map(|(index, track)| TrackRow {
-            title: display_title(track).into(),
-            duration: fmt_time(track.duration_secs()).into(),
-            index: i32::try_from(index).unwrap_or(i32::MAX),
+        .map(|&index| {
+            let track = &controller.tracks()[index];
+            TrackRow {
+                title: display_title(track).into(),
+                duration: fmt_time(track.duration_secs()).into(),
+                index: i32::try_from(index).unwrap_or(i32::MAX),
+            }
         })
         .collect()
 }
@@ -368,6 +376,97 @@ fn wire_settings(
     });
 }
 
+/// Re-apply a query: filter the library and refresh the list
+/// and the search button's lit state.
+fn apply_query(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    query: &str,
+) {
+    let mut controller = controller.borrow_mut();
+    controller.set_query(query);
+    model.set_vec(track_rows(&controller));
+    window.set_search_active(controller.is_filtering());
+}
+
+fn wire_search(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    notifier: &Rc<Notifier>,
+) {
+    window.on_search_edited({
+        let controller = controller.clone();
+        let model = model.clone();
+        let weak = window.as_weak();
+        move |text| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            apply_query(&window, &controller, &model, text.as_str());
+        }
+    });
+
+    // The search field's Cocoa key bindings: the edit is
+    // computed here, then written back (the text through the
+    // bound property, the selection through the UI function),
+    // because a programmatic text change raises no `edited`.
+    window.on_search_edit_key({
+        let controller = controller.clone();
+        let model = model.clone();
+        let weak = window.as_weak();
+        let kill: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+        move |key, shift, anchor, cursor| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let text = window.get_search_query().to_string();
+            let anchor = usize::try_from(anchor).unwrap_or(0);
+            let cursor = usize::try_from(cursor).unwrap_or(0);
+            let Some(edit) = cocoa_key_edit(
+                &text,
+                anchor,
+                cursor,
+                key.as_str(),
+                shift,
+                &mut kill.borrow_mut(),
+            ) else {
+                return;
+            };
+            if let Some(new_text) = &edit.text {
+                window.set_search_query(new_text.as_str().into());
+                apply_query(&window, &controller, &model, new_text);
+            }
+            let anchor = i32::try_from(edit.anchor).unwrap_or(i32::MAX);
+            let cursor = i32::try_from(edit.cursor).unwrap_or(i32::MAX);
+            window.set_search_selection_anchor(anchor);
+            window.set_search_selection_cursor(cursor);
+            window.set_search_selection_request(window.get_search_selection_request() + 1);
+        }
+    });
+
+    // Enter in the search field: play the first match (the UI
+    // has already closed the field by the time this runs).
+    window.on_search_accepted({
+        let controller = controller.clone();
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let Some(index) = controller.borrow().visible().first().copied() else {
+                return;
+            };
+            if let Err(error) = controller.borrow_mut().select(index) {
+                notifier.show(&window, &error.to_string());
+            }
+            sync_transport(&window, &controller.borrow());
+        }
+    });
+}
+
 fn wire_openers(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
@@ -426,7 +525,9 @@ fn wire_openers(
 
 // External file drops arrive as winit events (HoveredFile /
 // DroppedFile, one per file): Slint's DropArea only sees drags
-// that start inside the app in this version.
+// that start inside the app in this version. The window's one
+// winit hook also serves the geometry placement and the search
+// field's Ctrl-[ close (see the match below).
 fn wire_drop(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
@@ -434,14 +535,22 @@ fn wire_drop(
     notifier: &Rc<Notifier>,
     restorer: &geometry::PositionRestorer,
 ) {
-    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    use slint::winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{
+            event::{ElementState, KeyEvent, WindowEvent},
+            keyboard::{Key, ModifiersState},
+        },
+    };
 
     let pending: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
     let timer = Rc::new(Timer::default());
+    let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
     window.window().on_winit_window_event({
         let weak = window.as_weak();
         let pending = pending.clone();
         let timer = timer.clone();
+        let modifiers = modifiers.clone();
         let notifier = notifier.clone();
         let controller = controller.clone();
         let model = model.clone();
@@ -454,6 +563,30 @@ fn wire_drop(
             // renderers that never call the rendering notifier.
             restorer.place(window);
             match event {
+                WindowEvent::ModifiersChanged(changed) => {
+                    modifiers.set(changed.state());
+                }
+                // Ctrl-[ closes the search field, as Esc does.
+                // The focused text field accepts the key before
+                // it can bubble to the search row's key scope, so
+                // it is intercepted here, below Slint (where the
+                // physical Control key also reports as itself,
+                // not as Slint's `meta`).
+                WindowEvent::KeyboardInput {
+                    event:
+                        KeyEvent {
+                            logical_key: Key::Character(text),
+                            state: ElementState::Pressed,
+                            ..
+                        },
+                    ..
+                } if text.as_str() == "[" && modifiers.get().control_key() => {
+                    if let Some(window) = weak.upgrade()
+                        && window.get_search_open()
+                    {
+                        window.set_search_open(false);
+                    }
+                }
                 WindowEvent::HoveredFile(_) => {
                     if let Some(window) = weak.upgrade() {
                         window.set_drop_hover(true);
@@ -540,6 +673,8 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_settings(&window, &controller, &notifier);
 
     wire_openers(&window, &controller, &model, &notifier);
+
+    wire_search(&window, &controller, &model, &notifier);
 
     wire_drop(&window, &controller, &model, &notifier, &restorer);
     let media = media::wire_media(&window, &controller, &notifier);

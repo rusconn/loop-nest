@@ -9,7 +9,10 @@ use loop_nest_store::{
     ConfigStore, Notice, StateStore, TrackEntry, TracksStore, WindowGeometry, app_paths,
 };
 
-use crate::library::{load_tracks, scan_library};
+use crate::{
+    library::{load_tracks, scan_library},
+    search,
+};
 
 pub struct Controller {
     tracks: TracksStore,
@@ -17,6 +20,8 @@ pub struct Controller {
     notices: Vec<Notice>,
     library: Vec<Track>,
     skipped: Vec<PathBuf>,
+    query: String,
+    visible: Vec<usize>,
     current: Option<usize>,
     player: Option<Player>,
     muted: bool,
@@ -43,6 +48,8 @@ impl Controller {
             notices,
             library: Vec::new(),
             skipped: Vec::new(),
+            query: String::new(),
+            visible: Vec::new(),
             current: None,
             player: None,
             muted: false,
@@ -60,6 +67,7 @@ impl Controller {
             let outcome = load_tracks(&stored, &mut controller.state.state);
             controller.library = outcome.tracks;
             controller.skipped = outcome.skipped;
+            controller.refresh_visible();
             controller.sync_library_state();
         }
         Some(controller)
@@ -73,6 +81,30 @@ impl Controller {
     #[must_use]
     pub fn tracks(&self) -> &[Track] {
         &self.library
+    }
+
+    /// The library indices the list shows: every track, or only
+    /// the ones matching the search query, in library order.
+    #[must_use]
+    pub fn visible(&self) -> &[usize] {
+        &self.visible
+    }
+
+    /// Set the search query and refilter the library. The query
+    /// is session state: it is never persisted, and it is
+    /// reapplied as-is when the library changes.
+    pub fn set_query(&mut self, query: &str) {
+        query.clone_into(&mut self.query);
+        self.refresh_visible();
+    }
+
+    #[must_use]
+    pub fn is_filtering(&self) -> bool {
+        search::is_active(&self.query)
+    }
+
+    fn refresh_visible(&mut self) {
+        self.visible = search::filter_indices(&self.library, &self.query);
     }
 
     #[must_use]
@@ -113,6 +145,7 @@ impl Controller {
                 self.library.extend(outcome.tracks);
             }
         }
+        self.refresh_visible();
         self.sync_library_state();
     }
 
@@ -128,6 +161,7 @@ impl Controller {
         self.skipped = outcome.skipped;
         self.current = None;
         self.player = None;
+        self.refresh_visible();
     }
 
     /// Persist the library's track paths in the state file.
@@ -181,7 +215,7 @@ impl Controller {
                 player.toggle();
                 Ok(())
             }
-            None if !self.library.is_empty() => self.select(self.current.unwrap_or(0)),
+            None if !self.visible.is_empty() => self.select(self.visible[0]),
             None => Ok(()),
         }
     }
@@ -207,7 +241,7 @@ impl Controller {
         }
     }
 
-    /// Play the next track in the library, wrapping at the end.
+    /// Play the next of the visible tracks, wrapping at the end.
     ///
     /// # Errors
     ///
@@ -219,7 +253,7 @@ impl Controller {
         }
     }
 
-    /// Play the previous track in the library, wrapping at the start.
+    /// Play the previous of the visible tracks, wrapping at the start.
     ///
     /// # Errors
     ///
@@ -231,16 +265,38 @@ impl Controller {
         }
     }
 
+    /// The next (or previous) track to play, stepping within the
+    /// visible tracks and wrapping at their ends. When the
+    /// current track is filtered out, its place in the library's
+    /// order still anchors the step: the nearest visible track
+    /// in that direction is next.
     fn neighbor_index(&self, forward: bool) -> Option<usize> {
-        let len = self.library.len();
+        let visible = &self.visible;
+        let len = visible.len();
         if len == 0 {
             return None;
         }
-        Some(match (self.current, forward) {
-            (None, true) => 0,
-            (None, false) => len - 1,
-            (Some(current), true) => (current + 1) % len,
-            (Some(current), false) => (current + len - 1) % len,
+        let Some(current) = self.current else {
+            return Some(if forward {
+                visible[0]
+            } else {
+                visible[len - 1]
+            });
+        };
+        if let Ok(position) = visible.binary_search(&current) {
+            return Some(if forward {
+                visible[(position + 1) % len]
+            } else {
+                visible[(position + len - 1) % len]
+            });
+        }
+        let partition = visible.partition_point(|index| *index < current);
+        Some(if forward {
+            visible[partition % len]
+        } else if partition == 0 {
+            visible[len - 1]
+        } else {
+            visible[partition - 1]
         })
     }
 
@@ -405,6 +461,8 @@ mod tests {
             notices: Vec::new(),
             library: vec![track("0123456789abcdef")],
             skipped: Vec::new(),
+            query: String::new(),
+            visible: vec![0],
             current: None,
             player: None,
             muted: false,
@@ -449,6 +507,7 @@ mod tests {
         let mut controller = controller(tracks, state);
         controller.library.push(track("aaaaaaaaaaaaaaaa"));
         controller.library.push(track("bbbbbbbbbbbbbbbb"));
+        controller.refresh_visible();
         assert_eq!(controller.library.len(), 3);
 
         assert_eq!(controller.neighbor_index(true), Some(0));
@@ -461,8 +520,38 @@ mod tests {
         assert_eq!(controller.neighbor_index(false), Some(1));
 
         controller.library.clear();
+        controller.refresh_visible();
         assert_eq!(controller.neighbor_index(true), None);
         assert_eq!(controller.neighbor_index(false), None);
+    }
+
+    #[test]
+    fn neighbor_index_steps_within_the_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        controller.library.push(track("aaaaaaaaaaaaaaaa"));
+        controller.library.push(track("bbbbbbbbbbbbbbbb"));
+        // Only the middle track stays visible.
+        controller.visible = vec![1];
+
+        // From a visible track, both directions wrap onto itself.
+        controller.current = Some(1);
+        assert_eq!(controller.neighbor_index(true), Some(1));
+        assert_eq!(controller.neighbor_index(false), Some(1));
+        // From a filtered-out track, the step lands on the nearest
+        // visible track in that direction.
+        controller.current = Some(0);
+        assert_eq!(controller.neighbor_index(true), Some(1));
+        assert_eq!(controller.neighbor_index(false), Some(1));
+        controller.current = Some(2);
+        assert_eq!(controller.neighbor_index(true), Some(1));
+        assert_eq!(controller.neighbor_index(false), Some(1));
+        // With nothing current, the ends of the visible list.
+        controller.current = None;
+        assert_eq!(controller.neighbor_index(true), Some(1));
+        assert_eq!(controller.neighbor_index(false), Some(1));
     }
 
     #[test]

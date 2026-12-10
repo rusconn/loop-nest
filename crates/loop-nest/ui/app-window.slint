@@ -47,6 +47,17 @@ export component AppWindow inherits Window {
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
     in-out property <bool> scroll-active: false;
+    // The search field replaces the button row while open. The
+    // filter itself outlives the field: it stays in effect (and
+    // the search button stays lit) until the query is emptied.
+    in-out property <bool> search-open: false;
+    in property <bool> search-active: false;
+    in-out property <string> search-query: "";
+    // Whether the search field itself has the focus: the window
+    // shortcuts are suspended only then, not for as long as the
+    // field is merely open.
+    in-out property <bool> search-field-focused: false;
+    in-out property <int> search-focus-request: 0;
 
     callback volume-changed(float);
     callback volume-released(float);
@@ -57,6 +68,12 @@ export component AppWindow inherits Window {
 
     callback select-track(int);
     callback scrolled();
+    callback search-edited(string);
+    callback search-accepted();
+    // One Cocoa edit key (Ctrl-A/B/D/E/F/H/K/T/W/Y) from the
+    // search field: the key, the shift state, and the field's
+    // selection as byte offsets.
+    callback search-edit-key(string, bool, int, int);
     callback toggle-playback();
     callback seek(float);
     callback seek-relative(float);
@@ -84,8 +101,45 @@ export component AppWindow inherits Window {
         root.pitch-released(v);
     }
 
+    function open-search() {
+        if root.search-open {
+            root.search-focus-request += 1;
+        } else {
+            root.search-open = true;
+        }
+    }
+
+    function close-search() {
+        root.search-open = false;
+    }
+
+    // The selection to restore in the search field after a
+    // Rust-side edit (a Cocoa key binding): the field applies
+    // these when the request counter changes.
+    in-out property <int> search-selection-anchor: 0;
+    in-out property <int> search-selection-cursor: 0;
+    in-out property <int> search-selection-request: 0;
+
+    // However the field was closed (Esc, the close button, or
+    // the Rust side for Ctrl-[), focus returns to the key scope
+    // so the window shortcuts are live again.
+    changed search-open => {
+        if !root.search-open {
+            root.search-field-focused = false;
+            key-scope.focus();
+        }
+    }
+
     key-scope := ShortcutKeys {
         has-track: root.has-track;
+        suspend: root.search-open && root.search-field-focused;
+        search-open: root.search-open;
+        find => {
+            root.open-search();
+        }
+        close-search => {
+            root.close-search();
+        }
         seek-relative(d) => {
             root.seek-relative(d);
         }
@@ -103,7 +157,7 @@ export component AppWindow inherits Window {
         }
 
         VerticalLayout {
-            HorizontalLayout {
+            if !root.search-open: HorizontalLayout {
                 alignment: space-evenly;
                 padding-top: 4px;
                 padding-bottom: 6px;
@@ -119,6 +173,152 @@ export component AppWindow inherits Window {
                     icon: @image-url("icons/files-fill.svg");
                     clicked => {
                         root.add-files();
+                    }
+                }
+
+                RoundButton {
+                    icon: @image-url("icons/search.svg");
+                    active: root.search-active;
+                    clicked => {
+                        root.open-search();
+                    }
+                }
+            }
+
+            // The search row takes the button row's place (same
+            // height, so the layout does not jump). Esc and
+            // Ctrl-[ close it, as does the close button; the
+            // filter stays in effect either way.
+            if root.search-open: FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Escape || (event.text == "[" && event.modifiers.meta) {
+                        root.close-search();
+                        return accept;
+                    }
+                    reject
+                }
+
+                HorizontalLayout {
+                    padding-top: 4px;
+                    padding-bottom: 6px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+
+                        Image {
+                            source: @image-url("icons/search.svg");
+                            colorize: #9a9a9a;
+                            width: 20px;
+                            height: 20px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+
+                    // The pill is shorter than the row's other
+                    // items, so it sits centered in a full-height
+                    // slot.
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 34px;
+
+                        Rectangle {
+                            width: 100%;
+                            height: 28px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 14px;
+                            background: #2b2b2b;
+                            border-width: 1px;
+                            border-color: #444444;
+
+                            if root.search-query == "" && !field.has-focus: Text {
+                                x: 12px;
+                                height: 100%;
+                                text: "Search";
+                                color: #9a9a9a;
+                                vertical-alignment: center;
+                            }
+
+                            field := TextInput {
+                            // Mirrors the root's request counter;
+                            // a change applies the requested
+                            // selection (see the root properties).
+                            property <int> selection-request: root.search-selection-request;
+
+                            changed selection-request => {
+                                self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
+                            }
+
+                            // Cmd+F on an already open field
+                            // focuses it again (see open-search).
+                            property <int> focus-request: root.search-focus-request;
+
+                            changed focus-request => {
+                                self.focus();
+                                self.select-all();
+                            }
+                            changed has-focus => {
+                                root.search-field-focused = self.has-focus;
+                            }
+
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 100%;
+                            color: #eeeeee;
+                            selection-background-color: #5b8dd9;
+                            selection-foreground-color: #ffffff;
+                            single-line: true;
+                            vertical-alignment: center;
+                            text <=> root.search-query;
+
+                            // The macOS text bindings (Ctrl-A/B/
+                            // D/E/F/H/K/T/W/Y; Slint reports the
+                            // physical Control key as `meta`) are
+                            // handled before the field sees the
+                            // key, and applied on the Rust side.
+                            // While an IME composition is active
+                            // the keys belong to the input method.
+                            key-pressed(event) => {
+                                if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
+                                    && (event.text == "a" || event.text == "A"
+                                        || event.text == "b" || event.text == "B"
+                                        || event.text == "d" || event.text == "D"
+                                        || event.text == "e" || event.text == "E"
+                                        || event.text == "f" || event.text == "F"
+                                        || event.text == "h" || event.text == "H"
+                                        || event.text == "k" || event.text == "K"
+                                        || event.text == "t" || event.text == "T"
+                                        || event.text == "w" || event.text == "W"
+                                        || event.text == "y" || event.text == "Y") {
+                                    root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                                    return accept;
+                                }
+                                reject
+                            }
+                            edited => {
+                                root.search-edited(self.text);
+                            }
+                            accepted => {
+                                root.close-search();
+                                root.search-accepted();
+                            }
+                            init => {
+                                self.focus();
+                                self.select-all();
+                            }
+                            }
+                        }
+                    }
+
+                    RoundButton {
+                        icon: @image-url("icons/close.svg");
+                        clicked => {
+                            root.close-search();
+                        }
                     }
                 }
             }

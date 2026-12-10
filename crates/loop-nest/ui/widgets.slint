@@ -1,5 +1,9 @@
 export component RoundButton inherits Rectangle {
     in property <image> icon;
+    // A toggled-on look, for a button whose feature stays in
+    // effect while its controls are elsewhere (the search button
+    // while a filter is active).
+    in property <bool> active: false;
     callback clicked();
 
     width: 34px;
@@ -9,7 +13,7 @@ export component RoundButton inherits Rectangle {
 
     Image {
         source: root.icon;
-        colorize: #eeeeee;
+        colorize: root.active ? #8bbdf9 : #eeeeee;
         width: 20px;
         height: 20px;
         x: (parent.width - self.width) / 2;
@@ -278,17 +282,39 @@ export component VerticalSlider inherits Rectangle {
 // key arrives as `meta` and takes no part, as on the Web.
 export component ShortcutKeys inherits FocusScope {
     in property <bool> has-track;
+    // While suspended every key is rejected, so a text field
+    // elsewhere in the window can take the keys as typing.
+    in property <bool> suspend: false;
+    // A search field is open somewhere in the window: Esc
+    // closes it even while the shortcuts are not suspended.
+    in property <bool> search-open: false;
     callback seek-relative(float);
     callback step-volume(float);
     callback step-pitch(float);
     callback toggle-playback();
     callback toggle-mute();
+    callback find();
+    callback close-search();
     // Plain up/down arrows: only the popups use them, to step
     // the very control they host.
     callback plain-step(float);
 
     key-pressed(event) => {
-        if !root.has-track {
+        // Cmd+F is handled before the gates: finding is useful
+        // with nothing loaded yet, and harmless while suspended
+        // (the field is already open then).
+        if event.text == "f" && event.modifiers.control && !event.modifiers.shift {
+            root.find();
+            return accept;
+        }
+        // While a search field is open, Esc still closes it
+        // from here: the focus may have moved on to the player,
+        // out of the field's own key scope.
+        if root.search-open && event.text == Key.Escape {
+            root.close-search();
+            return accept;
+        }
+        if root.suspend || !root.has-track {
             return reject;
         }
         let plain = !event.modifiers.shift && !event.modifiers.control;
