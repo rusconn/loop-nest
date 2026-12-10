@@ -33,7 +33,7 @@ jobs:
       - name: Extract the release notes from the changelog
         run: bash scripts/release-notes.sh "${{ steps.version.outputs.version }}" > release-notes.md
       - name: Save the release notes
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: release-notes
           path: release-notes.md
@@ -61,7 +61,7 @@ jobs:
       - name: Build the distribution archive
         run: ${{ matrix.package }}
       - name: Save the archive
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: archive-${{ matrix.platform }}
           path: target/bundle/LoopNest-*.zip
@@ -74,13 +74,13 @@ jobs:
       contents: write
     steps:
       - name: Collect the archives
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v7
         with:
           pattern: archive-*
           merge-multiple: true
           path: dist
       - name: Collect the release notes
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v7
         with:
           name: release-notes
           path: dist
