@@ -40,7 +40,11 @@ LoopNest is a music player built around Ogg loop tags. When a track carries loop
 
 ## Supported formats
 
-Ogg Vorbis, with precise looping from the `LOOPSTART` + `LOOPLENGTH` (or `LOOPEND`) tags.
+- ogg (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
+- mp3
+- m4a
+- wav
+- flac
 
 ## License
 

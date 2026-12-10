@@ -7,11 +7,11 @@ This file is generated from the dependency graph with
 
 ## Overview
 
-- [MIT License](#MIT) (482 crates)
+- [MIT License](#MIT) (483 crates)
 - [Unicode License v3](#Unicode-3.0) (26 crates)
 - [Apache License 2.0](#Apache-2.0) (22 crates)
+- [Mozilla Public License 2.0](#MPL-2.0) (14 crates)
 - [GNU General Public License v3.0 only](#GPL-3.0-only) (11 crates)
-- [Mozilla Public License 2.0](#MPL-2.0) (7 crates)
 - [BSD 3-Clause "New" or "Revised" License](#BSD-3-Clause) (5 crates)
 - [GNU General Public License v3.0 or later](#GPL-3.0-or-later) (5 crates)
 - [Boost Software License 1.0](#BSL-1.0) (3 crates)
@@ -5572,6 +5572,34 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
+- [extended 0.1.0](https://github.com/depp/extended-rs)
+
+```
+Copyright 2022 Dietrich Epp
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License
+
+Used by:
 - [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer)
 
 ```
@@ -8257,10 +8285,17 @@ THE SOFTWARE.
 ### Mozilla Public License 2.0
 
 Used by:
+- [symphonia-bundle-flac 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-bundle-mp3 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-codec-aac 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-codec-adpcm 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-codec-pcm 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-codec-vorbis 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-common 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-core 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-format-isomp4 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-format-ogg 0.6.1](https://github.com/pdeljanov/Symphonia)
+- [symphonia-format-riff 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-metadata 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia 0.6.1](https://github.com/pdeljanov/Symphonia)
 

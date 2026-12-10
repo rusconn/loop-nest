@@ -1,6 +1,7 @@
 //! `LoopNest`'s audio engine.
 
 mod consumer;
+mod demux;
 mod error;
 mod feeder;
 mod ogg;

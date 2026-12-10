@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Play MP3, WAV, M4A and FLAC files, with whole-track looping; precise loop tags remain an Ogg Vorbis feature
+
 ### Changed
 
 - Reduce buttons area height

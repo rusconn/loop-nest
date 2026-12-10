@@ -1,6 +1,6 @@
 //! Packet feeding and chunk production: the heart of the engine.
 //!
-//! A `Feeder` owns the file, the page index and a symphonia Vorbis
+//! A `OggFeeder` owns the file, the page index and a symphonia Vorbis
 //! decoder. It bypasses the symphonia demuxer: packets are read with
 //! the Ogg cursor in `ogg.rs` and handed to the decoder directly.
 //!
@@ -15,7 +15,7 @@
 //!   target page keeps the smeared packet entirely before the target.
 //! - Raw decoder output differs from granule (loop-tag) numbering by
 //!   one constant: the frames a demuxer would trim from the first
-//!   packet. `Feeder::open` calibrates that constant per file by
+//!   packet. `OggFeeder::open` calibrates that constant per file by
 //!   decoding the first pages and comparing against page granules.
 //! - When the feed starts on a page that continues a packet, that
 //!   packet's tail is skipped (it cannot be decoded), which would
@@ -28,17 +28,20 @@ use std::{fs::File, path::Path};
 
 use symphonia::core::{
     audio::{Audio, Channels, GenericAudioBufferRef},
-    codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions},
+    codecs::audio::{
+        AudioCodecParameters, AudioDecoder, AudioDecoderOptions, well_known::CODEC_ID_VORBIS,
+    },
     packet::Packet,
     units::{Duration as PacketDuration, Timestamp},
 };
 
 use crate::{
     Error, Result,
+    demux::DemuxFeeder,
     ogg::{PacketCursor, PageInfo, scan_pages},
 };
 
-pub struct Feeder {
+pub struct OggFeeder {
     file: File,
     pages: Vec<PageInfo>,
     cursor: PacketCursor,
@@ -63,7 +66,7 @@ pub struct Feeder {
     decode_done: bool,
 }
 
-impl Feeder {
+impl OggFeeder {
     /// Open a file, index its Ogg pages and calibrate the decoder.
     ///
     /// # Errors
@@ -72,7 +75,7 @@ impl Feeder {
     /// [`Error::Format`] if it holds no usable Ogg stream, and
     /// [`Error::Decode`] if the Vorbis decoder cannot be built or
     /// rejects the first packets.
-    pub fn open(path: &Path, params: &AudioCodecParameters, track_id: u32) -> Result<Feeder> {
+    pub fn open(path: &Path, params: &AudioCodecParameters, track_id: u32) -> Result<OggFeeder> {
         let file = File::open(path)?;
         let pages = scan_pages(&file)?;
         if pages.is_empty() {
@@ -87,7 +90,7 @@ impl Feeder {
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| Error::Decode(e.to_string()))?;
 
-        let mut feeder = Feeder {
+        let mut feeder = OggFeeder {
             file,
             pages,
             cursor: PacketCursor::new(),
@@ -387,4 +390,89 @@ impl Feeder {
 /// `extra_data` and must never be fed as audio.
 fn is_header_packet(data: &[u8]) -> bool {
     data.first().is_none_or(|b| b & 1 == 1)
+}
+
+/// The packet source behind the producer: the hand-rolled Ogg
+/// feeder for Vorbis, the demuxer-backed feeder for every other
+/// codec. Both present the same surface to the producer.
+pub enum Feeder {
+    Ogg(OggFeeder),
+    Demux(DemuxFeeder),
+}
+
+impl Feeder {
+    /// Open a file with the feeder its codec calls for.
+    ///
+    /// # Errors
+    ///
+    /// Returns the chosen feeder's open errors.
+    pub fn open(path: &Path, params: &AudioCodecParameters, track_id: u32) -> Result<Feeder> {
+        if params.codec == CODEC_ID_VORBIS {
+            Ok(Feeder::Ogg(OggFeeder::open(path, params, track_id)?))
+        } else {
+            Ok(Feeder::Demux(DemuxFeeder::open(path, params, track_id)?))
+        }
+    }
+
+    pub fn seek_to(&mut self, target: u64) -> Vec<f32> {
+        match self {
+            Feeder::Ogg(feeder) => feeder.seek_to(target),
+            Feeder::Demux(feeder) => feeder.seek_to(target),
+        }
+    }
+
+    pub fn take(&mut self, max: usize) -> (u64, Vec<f32>) {
+        match self {
+            Feeder::Ogg(feeder) => feeder.take(max),
+            Feeder::Demux(feeder) => feeder.take(max),
+        }
+    }
+
+    #[must_use]
+    pub fn frame_pos(&self) -> u64 {
+        match self {
+            Feeder::Ogg(feeder) => feeder.frame_pos(),
+            Feeder::Demux(feeder) => feeder.frame_pos(),
+        }
+    }
+
+    #[must_use]
+    pub fn total_frames(&self) -> u64 {
+        match self {
+            Feeder::Ogg(feeder) => feeder.total_frames(),
+            Feeder::Demux(feeder) => feeder.total_frames(),
+        }
+    }
+
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        match self {
+            Feeder::Ogg(feeder) => feeder.channels(),
+            Feeder::Demux(feeder) => feeder.channels(),
+        }
+    }
+
+    #[must_use]
+    pub fn sample_rate(&self) -> u32 {
+        match self {
+            Feeder::Ogg(feeder) => feeder.sample_rate(),
+            Feeder::Demux(feeder) => feeder.sample_rate(),
+        }
+    }
+
+    #[must_use]
+    pub fn page_count(&self) -> usize {
+        match self {
+            Feeder::Ogg(feeder) => feeder.page_count(),
+            Feeder::Demux(_) => 0,
+        }
+    }
+
+    #[must_use]
+    pub fn base_offset(&self) -> i64 {
+        match self {
+            Feeder::Ogg(feeder) => feeder.base_offset(),
+            Feeder::Demux(feeder) => feeder.base_offset(),
+        }
+    }
 }

@@ -18,6 +18,12 @@
 //!    at the expected output index for each rate/device pair
 //!    (resampler priming and delay accounting).
 //!
+//! The one exception to bit-exactness: the AAC decoder's noise
+//! state restarts at a reset, so its post-seek output may differ
+//! from the continuous decode by ~1e-5 (far below audibility); the
+//! seek check allows a small tolerance for AAC, while positions
+//! and frame counts stay exact.
+//!
 //! Usage: verify <file> [--seeks N]
 //!        [--loop-start SAMPLES] [--loop-length SAMPLES]
 //!        [--impulse-at FRAME]
@@ -31,8 +37,11 @@ use std::{
 };
 
 use symphonia::core::{
-    audio::{Audio, GenericAudioBufferRef},
-    codecs::audio::{AudioCodecParameters, AudioDecoderOptions},
+    audio::{Audio, AudioBuffer, GenericAudioBufferRef, conv::FromSample, sample::Sample},
+    codecs::audio::{
+        AudioCodecParameters, AudioDecoderOptions,
+        well_known::{CODEC_ID_AAC, CODEC_ID_VORBIS},
+    },
     formats::{FormatOptions, probe::Hint},
     io::MediaSourceStream,
     meta::MetadataOptions,
@@ -100,15 +109,32 @@ fn demuxer_reference(path: &Path) -> Vec<f32> {
         if packet.track_id != track_id {
             continue;
         }
-        let GenericAudioBufferRef::F32(buf) = decoder.decode(&packet).expect("decode") else {
-            panic!("decoder produced non-f32 samples");
-        };
+        let buf = decoder.decode(&packet).expect("decode");
         if buf.frames() == 0 {
             continue;
         }
-        out.extend(buf.iter_interleaved());
+        match &buf {
+            GenericAudioBufferRef::F32(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::F64(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::S8(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::S16(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::S24(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::S32(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::U8(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::U16(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::U24(b) => extend_as_f32(&mut out, b),
+            GenericAudioBufferRef::U32(b) => extend_as_f32(&mut out, b),
+        }
     }
     out
+}
+
+fn extend_as_f32<T>(out: &mut Vec<f32>, buf: &AudioBuffer<T>)
+where
+    T: Sample,
+    f32: FromSample<T>,
+{
+    out.extend(buf.iter_interleaved().map(|s| f32::from_sample(s)));
 }
 
 fn feeder_continuous(path: &Path) -> (Vec<f32>, Feeder) {
@@ -209,12 +235,22 @@ fn main() {
         feeder.base_offset(),
         total
     );
+    // A demux feeder's stream starts base_offset frames into the
+    // raw decode (an isomp4 edit list's priming skip); the Ogg
+    // feeder's stream starts at the reference's first frame.
+    let (codec_params, _) = probe_params(&path);
+    let ref_skip = if codec_params.codec == CODEC_ID_VORBIS {
+        0
+    } else {
+        feeder.base_offset().max(0) as usize
+    };
+    let demuxer = &demuxer[ref_skip * channels..];
     println!(
-        "demuxer frames={}, feeder frames={}",
+        "demuxer frames={} (skip {ref_skip}), feeder frames={}",
         demuxer.len() / channels,
         feeder_ref.len() / channels
     );
-    let (diffs, max_err) = compare(&demuxer, &feeder_ref);
+    let (diffs, max_err) = compare(demuxer, &feeder_ref);
     let common = demuxer.len().min(feeder_ref.len());
     println!("continuous: {diffs} differing samples over {common} compared (max err {max_err})");
     // The demuxer overproduces past the final granule (encoder
@@ -231,6 +267,11 @@ fn main() {
 
     // 2. Random seeks against the feeder's own continuous reference.
     let (params, track_id) = probe_params(&path);
+    let seek_tol = if params.codec == CODEC_ID_AAC {
+        1e-4
+    } else {
+        0.0
+    };
     let mut feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
     let mut rng: u64 = 0x1234_5678_9abc_def0;
     let mut next_rand = move || {
@@ -259,7 +300,7 @@ fn main() {
         let expect =
             &feeder_ref[(target as usize * channels)..((target as usize + got_frames) * channels)];
         let (d, e) = compare(&samples, expect);
-        let ok = d == 0 && start == target && got_frames == want;
+        let ok = e <= seek_tol && start == target && got_frames == want;
         if !ok {
             seek_failures += 1;
         }

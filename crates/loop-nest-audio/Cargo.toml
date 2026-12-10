@@ -9,7 +9,7 @@ cpal = "0.18"
 libc = "0.2"
 loop-nest-core = { path = "../loop-nest-core" }
 rubato = { version = "5", default-features = false }
-symphonia = { version = "0.6", default-features = false, features = ["ogg", "vorbis", "opt-simd"] }
+symphonia = { version = "0.6", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm", "adpcm", "aac", "isomp4", "flac", "id3v2", "opt-simd"] }
 thiserror = "2"
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 

@@ -12,7 +12,7 @@ use loop_nest_store::{FingerprintRecord, State, modified_nanos};
 #[derive(Debug, Default)]
 pub struct ScanOutcome {
     pub tracks: Vec<Track>,
-    /// `.ogg` files that could not be fingerprinted or probed.
+    /// Audio files that could not be fingerprinted or probed.
     pub skipped: Vec<PathBuf>,
 }
 
@@ -40,7 +40,7 @@ pub fn load_tracks(paths: &[PathBuf], state: &mut State) -> ScanOutcome {
 pub fn scan_library(root: &Path, state: &mut State) -> ScanOutcome {
     let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut files = Vec::new();
-    collect_ogg_files(&root, &mut files);
+    collect_audio_files(&root, &mut files);
     files.sort();
 
     let mut outcome = ScanOutcome::default();
@@ -53,7 +53,7 @@ pub fn scan_library(root: &Path, state: &mut State) -> ScanOutcome {
     outcome
 }
 
-fn collect_ogg_files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn collect_audio_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -63,11 +63,13 @@ fn collect_ogg_files(dir: &Path, out: &mut Vec<PathBuf>) {
         };
         let path = entry.path();
         if file_type.is_dir() {
-            collect_ogg_files(&path, out);
+            collect_audio_files(&path, out);
         } else if file_type.is_file()
-            && path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("ogg"))
+            && path.extension().is_some_and(|ext| {
+                ["ogg", "mp3", "wav", "m4a", "flac"]
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            })
         {
             out.push(path);
         }
