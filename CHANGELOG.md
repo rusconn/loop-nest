@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - Search the library: filter the track list by title, artist, album or file name, with space-separated AND terms matched regardless of case, character width or kana script; the field opens from the search button or Cmd+F, the filter stays in effect after the field closes, and next / previous move within the filtered list
