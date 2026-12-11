@@ -14,6 +14,13 @@ run = "cargo run -p loop-nest"
 description = "Everything to run before committing"
 depends = ["clippy", "fmt-check"]
 
+[tasks.fix]
+description = "Apply automatic fixes (clippy and formatters)"
+run = [
+  "cargo clippy --fix --workspace --all-targets --allow-dirty --allow-no-vcs -- -D warnings",
+  { task = "fmt" },
+]
+
 [tasks.clippy]
 description = "Lint the whole workspace (warnings are errors)"
 run = "cargo clippy --workspace --all-targets -- -D warnings"
