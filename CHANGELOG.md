@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 
 - The playback time readout now changes seconds evenly at any pitch; before, a fixed refresh interval made the displayed second stretch and shrink while the pitch was changed
