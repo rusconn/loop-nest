@@ -264,33 +264,33 @@ export component AppWindow inherits Window {
                             // selection (see the root properties).
                             property <int> selection-request: root.search-selection-request;
 
-                            changed selection-request => {
-                                self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
-                            }
+                                changed selection-request => {
+                                    self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
+                                }
 
                             // Cmd+F on an already open field
                             // focuses it again (see open-search).
                             property <int> focus-request: root.search-focus-request;
 
-                            changed focus-request => {
-                                self.focus();
-                                self.select-all();
-                            }
-                            changed has-focus => {
-                                root.search-field-focused = self.has-focus;
-                            }
+                                changed focus-request => {
+                                    self.focus();
+                                    self.select-all();
+                                }
+                                changed has-focus => {
+                                    root.search-field-focused = self.has-focus;
+                                }
 
-                            x: 12px;
-                            width: parent.width - 24px;
-                            height: 100%;
-                            color: #eeeeee;
-                            selection-background-color: #5b8dd9;
-                            selection-foreground-color: #ffffff;
-                            single-line: true;
-                            vertical-alignment: center;
-                            text <=> root.search-query;
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 100%;
+                                color: #eeeeee;
+                                selection-background-color: #5b8dd9;
+                                selection-foreground-color: #ffffff;
+                                single-line: true;
+                                vertical-alignment: center;
+                                text <=> root.search-query;
 
-                            // The macOS text bindings (Ctrl-A/B/
+                                // The macOS text bindings (Ctrl-A/B/
                             // D/E/F/H/K/T/W/Y; Slint reports the
                             // physical Control key as `meta`) are
                             // handled before the field sees the
@@ -298,8 +298,8 @@ export component AppWindow inherits Window {
                             // While an IME composition is active
                             // the keys belong to the input method.
                             key-pressed(event) => {
-                                if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
-                                    && (event.text == "a" || event.text == "A"
+                                    if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
+                                        && (event.text == "a" || event.text == "A"
                                         || event.text == "b" || event.text == "B"
                                         || event.text == "d" || event.text == "D"
                                         || event.text == "e" || event.text == "E"
@@ -309,22 +309,22 @@ export component AppWindow inherits Window {
                                         || event.text == "t" || event.text == "T"
                                         || event.text == "w" || event.text == "W"
                                         || event.text == "y" || event.text == "Y") {
-                                    root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
-                                    return accept;
+                                        root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                                        return accept;
+                                    }
+                                    reject
                                 }
-                                reject
-                            }
-                            edited => {
-                                root.search-edited(self.text);
-                            }
-                            accepted => {
-                                root.close-search();
-                                root.search-accepted();
-                            }
-                            init => {
-                                self.focus();
-                                self.select-all();
-                            }
+                                edited => {
+                                    root.search-edited(self.text);
+                                }
+                                accepted => {
+                                    root.close-search();
+                                    root.search-accepted();
+                                }
+                                init => {
+                                    self.focus();
+                                    self.select-all();
+                                }
                             }
                         }
                     }
