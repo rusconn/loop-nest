@@ -3,6 +3,8 @@
 
 [tools]
 "github:EmbarkStudios/cargo-about" = "0.9.3"
+"aqua:dprint/dprint" = "0.66.3"
+"github:slint-ui/slint" = { version = "1.19.1", matching = "slint-lsp" }
 
 [tasks.dev]
 description = "Build and run the app (debug build)"
@@ -18,11 +20,19 @@ run = "cargo clippy --workspace --all-targets -- -D warnings"
 
 [tasks.fmt]
 description = "Format all sources"
-run = "cargo fmt --all"
+run = [
+  "cargo fmt --all",
+  "dprint fmt",
+  "slint-lsp format -i crates/loop-nest/ui/*.slint",
+]
 
 [tasks.fmt-check]
 description = "Check formatting without changing files"
-run = "cargo fmt --all -- --check"
+run = [
+  "cargo fmt --all -- --check",
+  "dprint check",
+  "for f in crates/loop-nest/ui/*.slint; do slint-lsp format \"$f\" | diff -u \"$f\" - || exit 1; done",
+]
 
 [tasks.test]
 description = "Run all tests in the workspace"
