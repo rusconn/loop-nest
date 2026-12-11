@@ -4,6 +4,10 @@
 [tools]
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 
+[tasks.dev]
+description = "Build and run the app (debug build)"
+run = "cargo run -p loop-nest"
+
 [tasks.check]
 description = "Everything to run before committing"
 depends = ["clippy", "fmt-check"]
