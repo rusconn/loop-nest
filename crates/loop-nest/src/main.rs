@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use slint::{ModelRc, Timer, TimerMode, VecModel};
+use slint::{ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use loop_nest_app::{Controller, cocoa_key_edit};
 use loop_nest_core::{Pitch, Track, Volume};
@@ -184,6 +184,61 @@ fn sync_transport(window: &AppWindow, controller: &Controller) {
     window.set_loop_end(loop_end);
 }
 
+/// The periodic sync: transport display, window geometry, and
+/// media controls. While playing, each tick schedules the next
+/// for whichever comes first, the seek bar's cadence or the
+/// moment the displayed second changes, so the seconds
+/// readout changes on its boundary at any pitch instead of
+/// stretching and shrinking with a fixed poll interval. Every
+/// tick updates both the readout and the bar, so a boundary
+/// tick also resets the bar's cadence and the two never redraw
+/// back to back.
+struct SyncTick {
+    timer: Timer,
+    window: Weak<AppWindow>,
+    controller: Rc<RefCell<Controller>>,
+    media: Rc<media::Media>,
+}
+
+impl SyncTick {
+    fn run(self: &Rc<Self>) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let delay = {
+            let mut controller = self.controller.borrow_mut();
+            sync_transport(&window, &controller);
+            controller.set_window_geometry(geometry::current_window_geometry(&window));
+            self.media.sync(&controller);
+            next_sync_delay(&controller)
+        };
+        let tick = self.clone();
+        self.timer
+            .start(TimerMode::SingleShot, delay, move || tick.run());
+    }
+}
+
+/// How long until the next sync tick. The readout rounds to
+/// the nearest second, so it changes where the position
+/// crosses a half-second; the margin covers the position
+/// advancing in audio-callback steps, so waking just past the
+/// boundary usually reads a position already across it. The
+/// wait is always recomputed from the current position, so a
+/// pitch change cannot leave the tick spinning on a boundary
+/// that moved away.
+fn next_sync_delay(controller: &Controller) -> Duration {
+    const BAR_CADENCE: Duration = Duration::from_millis(333);
+    if !controller.is_playing() {
+        return BAR_CADENCE;
+    }
+    let rate = f64::from(controller.current_settings().pitch.get()) / 100.0;
+    let position = controller.position();
+    let boundary = (position + 0.5).floor() + 0.5;
+    let boundary_wait =
+        Duration::from_secs_f64((boundary - position) / rate) + Duration::from_millis(12);
+    boundary_wait.min(BAR_CADENCE).max(Duration::from_millis(5))
+}
+
 // The list's scrollbar fades out shortly after scrolling stops.
 fn wire_scroll_hide(window: &AppWindow) {
     let scroll_timer = Timer::default();
@@ -211,10 +266,16 @@ fn wire_transport(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
+    tick: &Rc<SyncTick>,
 ) {
+    // Each action runs the sync tick at once instead of
+    // waiting for the periodic one: the display follows
+    // immediately, and the tick's schedule re-aligns to the
+    // new position, pitch, and playing state.
     window.on_select_track({
         let controller = controller.clone();
         let notifier = notifier.clone();
+        let tick = tick.clone();
         let weak = window.as_weak();
         move |index| {
             let Ok(index) = usize::try_from(index) else {
@@ -226,13 +287,14 @@ fn wire_transport(
             if let Err(error) = controller.borrow_mut().select(index) {
                 notifier.show(&window, &error.to_string());
             }
-            sync_transport(&window, &controller.borrow());
+            tick.run();
         }
     });
 
     window.on_toggle_playback({
         let controller = controller.clone();
         let notifier = notifier.clone();
+        let tick = tick.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -241,34 +303,28 @@ fn wire_transport(
             if let Err(error) = controller.borrow_mut().toggle() {
                 notifier.show(&window, &error.to_string());
             }
-            sync_transport(&window, &controller.borrow());
+            tick.run();
         }
     });
 
     window.on_seek({
         let controller = controller.clone();
-        let weak = window.as_weak();
+        let tick = tick.clone();
         move |seconds| {
-            let Some(window) = weak.upgrade() else {
-                return;
-            };
             controller.borrow().seek_to(f64::from(seconds));
             // The player already reports the seek target as its
             // position, so the display can follow at once instead
             // of waiting for the next periodic sync.
-            sync_transport(&window, &controller.borrow());
+            tick.run();
         }
     });
 
     window.on_seek_relative({
         let controller = controller.clone();
-        let weak = window.as_weak();
+        let tick = tick.clone();
         move |delta| {
-            let Some(window) = weak.upgrade() else {
-                return;
-            };
             controller.borrow().seek_by(f64::from(delta));
-            sync_transport(&window, &controller.borrow());
+            tick.run();
         }
     });
 }
@@ -952,7 +1008,15 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     sync_transport(&window, &controller.borrow());
 
-    wire_transport(&window, &controller, &notifier);
+    let (media, _media_timer) = media::wire_media(&window, &controller, &notifier);
+    let tick = Rc::new(SyncTick {
+        timer: Timer::default(),
+        window: window.as_weak(),
+        controller: controller.clone(),
+        media,
+    });
+
+    wire_transport(&window, &controller, &notifier, &tick);
 
     wire_settings(&window, &controller, &notifier);
 
@@ -961,22 +1025,8 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_search(&window, &controller, &model, &notifier);
 
     wire_drop(&window, &controller, &model, &notifier, &restorer);
-    let (media, _media_timer) = media::wire_media(&window, &controller, &notifier);
 
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(333), {
-        let controller = controller.clone();
-        let weak = window.as_weak();
-        move || {
-            let Some(window) = weak.upgrade() else {
-                return;
-            };
-            let mut controller = controller.borrow_mut();
-            sync_transport(&window, &controller);
-            controller.set_window_geometry(geometry::current_window_geometry(&window));
-            media.sync(&controller);
-        }
-    });
+    tick.run();
 
     let result = window.run();
     // Keyboard steps taken just before the quit still land.
