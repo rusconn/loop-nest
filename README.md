@@ -1,6 +1,6 @@
 # LoopNest
 
-LoopNest is a music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
+LoopNest is a cross-platform music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
 
 ## Features
 
@@ -8,19 +8,37 @@ LoopNest is a music player for PC game soundtracks. Game music files often carry
 - **Smooth playback** — click-free seeks, pauses, and track changes.
 - **Volume and pitch adjustment** — pitch from 50% to 150%, applied live while playing, with no click, gap, or stutter.
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
-- **macOS media integration** — works with the media keys, Control Center, and AirPods controls.
+- **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **Memory efficient** — a native app with a small footprint.
 
 ## Requirements
 
-- macOS 11 or later
-- Apple Silicon (arm64)
+- macOS 11 or later, Apple Silicon (arm64)
+- Windows 10 or later, x86_64
+- Linux x86_64 with glibc 2.35 or later (Ubuntu 22.04+, Debian 12+)
 
 ## Install
 
-1. Download the zip from the [Releases](https://github.com/rusconn/loop-nest/releases) page and unzip it.
-2. Move `LoopNest.app` to your Applications folder.
-3. The app is not notarized, so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Alternatively, run `xattr -dr com.apple.quarantine /Applications/LoopNest.app` in Terminal.
+Download the archive for your platform from the [Releases](https://github.com/rusconn/loop-nest/releases) page.
+
+### macOS
+
+1. Unzip the archive and move `LoopNest.app` to your Applications folder.
+2. The app is not notarized, so macOS blocks the first launch. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. Alternatively, run `xattr -dr com.apple.quarantine /Applications/LoopNest.app` in Terminal.
+
+### Windows
+
+1. Unzip the archive and put `loop-nest.exe` wherever you like.
+2. The executable is not signed, so SmartScreen may block the first launch. Choose **More info**, then **Run anyway**.
+
+The Windows media controls show LoopNest as an unknown application: Windows names the app there from its installed identity, which a portable executable does not have.
+
+### Linux
+
+Note: the Linux build is untested on a real Linux desktop yet, as the author has no Linux machine. It may have rough edges; reports are welcome.
+
+1. Extract the tarball and put `loop-nest` wherever you like, for example `~/.local/bin/`.
+2. It needs the ALSA, D-Bus, fontconfig, and libxkbcommon-x11 libraries at runtime, which most desktops already have. On Debian/Ubuntu: `sudo apt install libasound2 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0`. The open dialogs go through xdg-desktop-portal, so a portal backend (such as xdg-desktop-portal-gtk) must be installed.
 
 ## Usage
 
@@ -30,13 +48,13 @@ LoopNest is a music player for PC game soundtracks. Game music files often carry
 
 ### Keyboard shortcuts
 
-| Key                 | Action                        |
-| ------------------- | ----------------------------- |
-| `←` / `→`           | Seek back / forward 5 seconds |
-| `Cmd` + `↑` / `↓`   | Volume ±5                     |
-| `Shift` + `↑` / `↓` | Pitch ±1%                     |
-| `Space` or `p`      | Play / pause                  |
-| `m`                 | Mute                          |
+| Key                      | Action                        |
+| ------------------------ | ----------------------------- |
+| `←` / `→`                | Seek back / forward 5 seconds |
+| `Cmd`/`Ctrl` + `↑` / `↓` | Volume ±5                     |
+| `Shift` + `↑` / `↓`      | Pitch ±1%                     |
+| `Space` or `p`           | Play / pause                  |
+| `m`                      | Mute                          |
 
 ## Supported formats
 

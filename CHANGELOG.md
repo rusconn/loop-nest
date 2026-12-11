@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Windows support (x86_64): a portable executable with OS media controls; the media controls show it as an unknown application, as Windows names apps there from their installed identity, which a portable executable does not have
+- Linux support (x86_64, glibc 2.35 or later): a portable binary with MPRIS media controls. This build is untested on a real Linux desktop yet, so it may have rough edges; reports are welcome
+
 ### Changed
 
 - The pitch icon now turns blue while the current track's pitch differs from the default (100), matching the search button's tint while a filter is active

@@ -6,12 +6,15 @@ license.workspace = true
 
 [dependencies]
 cpal = "0.18"
-libc = "0.2"
 loop-nest-core = { path = "../loop-nest-core" }
 rubato = { version = "5", default-features = false }
 symphonia = { version = "0.6", default-features = false, features = ["ogg", "vorbis", "mp3", "wav", "pcm", "adpcm", "aac", "isomp4", "flac", "id3v2", "opt-simd"] }
 thiserror = "2"
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
+
+# The spike harness's peak-RSS reading (getrusage).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # The position model is f64-based by design (frame positions are
 # far below 2^52 in practice) and sample counts are bounded by

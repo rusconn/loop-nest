@@ -4,10 +4,21 @@ import { PlayerPill } from "player.slint";
 
 export component AppWindow inherits Window {
     title: "LoopNest";
+    // The taskbar/dock icon where the OS takes it from the
+    // window (Linux); the macOS bundle icon covers macOS.
+    // Windows clears this in Rust and uses the icon embedded
+    // in the executable, which renders with its transparency
+    // intact where the runtime-set window icon does not.
+    in property <image> window-icon: @image-url("../AppIcon-256.png");
+    icon: root.window-icon;
     // System monospace everywhere: tabular digits keep the
-    // transport from jittering, and a system font costs no bundled font bytes.
-    // The generic "monospace" is not used: Slint's macOS font stack resolves it to Courier.
-    default-font-family: "Menlo";
+    // transport from jittering, and a system font costs no
+    // bundled font bytes. Slint takes one family name and its
+    // fallback is proportional, so the platform's monospace is
+    // chosen in Rust and set through ui-font-family. The
+    // generic "monospace" is not used: Slint's macOS font stack
+    // resolves it to Courier, and it names no font on Linux.
+    default-font-family: root.ui-font-family;
     default-font-weight: 600;
     default-font-size: 13px;
     background: #202020;
@@ -18,6 +29,7 @@ export component AppWindow inherits Window {
     max-width: 480px;
     forward-focus: key-scope;
 
+    in property <string> ui-font-family: "Menlo";
     in property <[TrackRow]> tracks;
     in property <int> current-index: -1;
     in property <bool> playing: false;

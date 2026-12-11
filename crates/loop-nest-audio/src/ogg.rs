@@ -10,7 +10,7 @@
 //! page headers, segment tables, packet reassembly across pages.
 //! CRCs are not verified (the decoder is the authority on content).
 
-use std::{fs::File, io, mem, os::unix::fs::FileExt};
+use std::{fs::File, io, mem};
 
 /// One Ogg page, as recorded by the index scan.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +25,42 @@ pub struct PageInfo {
 }
 
 const PAGE_HEADER_MIN: usize = 27;
+
+/// One positioned read: the file operation whose spelling
+/// differs between Unix and Windows. May return fewer bytes
+/// than the buffer holds, at the end of the file.
+#[cfg(unix)]
+fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+
+    file.read_at(buf, offset)
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::windows::fs::FileExt;
+
+    file.seek_read(buf, offset)
+}
+
+/// Fill `buf` from `offset`, or fail at the end of the file:
+/// the loop std's Unix-only `read_exact_at` runs, spelled out
+/// so Windows takes the same path.
+fn read_exact_at(file: &File, buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match read_at(file, &mut buf[filled..], offset) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(n) => {
+                filled += n;
+                offset += n as u64;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
 
 /// Scan the file's page headers and return the pages of the first
 /// logical stream. Stops at that stream's EOS page, so a chained
@@ -127,7 +163,7 @@ impl<'a> PageScanner<'a> {
     /// buffer size.
     fn bytes_at(&mut self, offset: u64, n: usize) -> io::Result<&[u8]> {
         if offset < self.start || offset + n as u64 > self.start + self.len as u64 {
-            self.len = self.file.read_at(&mut self.buf, offset)?;
+            self.len = read_at(self.file, &mut self.buf, offset)?;
             self.start = offset;
         }
         let rel = (offset - self.start) as usize;
@@ -222,15 +258,20 @@ impl PacketCursor {
             return Ok(false);
         };
         let mut header = [0u8; PAGE_HEADER_MIN];
-        file.read_exact_at(&mut header, info.offset)?;
+        read_exact_at(file, &mut header, info.offset)?;
         let num_segments = header[26] as usize;
         self.segments.clear();
         self.segments.resize(num_segments, 0);
-        file.read_exact_at(&mut self.segments, info.offset + PAGE_HEADER_MIN as u64)?;
+        read_exact_at(
+            file,
+            &mut self.segments,
+            info.offset + PAGE_HEADER_MIN as u64,
+        )?;
         let payload_len: usize = self.segments.iter().map(|&s| s as usize).sum();
         self.payload.clear();
         self.payload.resize(payload_len, 0);
-        file.read_exact_at(
+        read_exact_at(
+            file,
             &mut self.payload,
             info.offset + PAGE_HEADER_MIN as u64 + num_segments as u64,
         )?;

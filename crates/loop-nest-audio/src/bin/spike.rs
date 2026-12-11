@@ -11,11 +11,14 @@
 //! fixed list of positions every 3 s.
 
 use std::{
-    env, mem,
+    env,
     path::PathBuf,
     process, thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::mem;
 
 use loop_nest_audio::{Player, probe_file};
 
@@ -93,6 +96,7 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
+#[cfg(unix)]
 fn peak_rss_mib() -> f64 {
     let mut usage: libc::rusage = unsafe { mem::zeroed() };
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut usage) };
@@ -102,6 +106,11 @@ fn peak_rss_mib() -> f64 {
     } else {
         raw / 1024.0 // KiB
     }
+}
+
+#[cfg(not(unix))]
+fn peak_rss_mib() -> f64 {
+    0.0 // not measured on this platform
 }
 
 // CLI entry point: a single linear script.

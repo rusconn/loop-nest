@@ -1,5 +1,6 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
+    ffi::c_void,
     rc::Rc,
     sync::mpsc,
     time::{Duration, Instant},
@@ -25,9 +26,13 @@ use crate::{AppWindow, Notifier, display_title, sync_transport};
 static ICON_PNG: &[u8] = include_bytes!("../AppIcon-512.png");
 
 /// OS media controls via souvlaki: events arrive on a channel
-/// from souvlaki's own thread and are drained on a timer.
+/// from souvlaki's own thread and are drained on a timer. The
+/// controls themselves are created once the native window
+/// exists, because Windows needs its HWND (see `media_window`).
 pub(crate) struct Media {
-    controls: RefCell<MediaControls>,
+    controls: RefCell<Option<MediaControls>>,
+    failed: Cell<bool>,
+    sender: mpsc::Sender<MediaControlEvent>,
     events: mpsc::Receiver<MediaControlEvent>,
     metadata_track: RefCell<Option<String>>,
     playback: RefCell<Option<PlaybackAnchor>>,
@@ -51,29 +56,48 @@ struct PlaybackAnchor {
 }
 
 impl Media {
-    fn new() -> Option<Rc<Self>> {
-        let config = PlatformConfig {
-            dbus_name: "io.github.rusconn.loop-nest",
-            display_name: "LoopNest",
-            hwnd: None,
-        };
-        let mut controls = MediaControls::new(config).ok()?;
-        let (tx, events) = mpsc::channel();
-        controls
-            .attach(move |event| {
-                let _ = tx.send(event);
-            })
-            .ok()?;
+    fn new() -> Rc<Self> {
+        let (sender, events) = mpsc::channel();
         #[cfg(target_os = "macos")]
         let artwork = now_playing::Artwork::new(ICON_PNG);
-        Some(Rc::new(Self {
-            controls: RefCell::new(controls),
+        Rc::new(Self {
+            controls: RefCell::new(None),
+            failed: Cell::new(false),
+            sender,
             events,
             metadata_track: RefCell::new(None),
             playback: RefCell::new(None),
             #[cfg(target_os = "macos")]
             artwork,
-        }))
+        })
+    }
+
+    /// Create the OS controls once the native window exists. A
+    /// creation failure is final (no media controls this run),
+    /// as it was when creation happened at startup.
+    fn ensure_controls(&self, window: &AppWindow) {
+        if self.controls.borrow().is_some() || self.failed.get() {
+            return;
+        }
+        let MediaWindow::Ready(hwnd) = media_window(window) else {
+            return;
+        };
+        let config = PlatformConfig {
+            dbus_name: "io.github.rusconn.loop-nest",
+            display_name: "LoopNest",
+            hwnd,
+        };
+        let created = MediaControls::new(config).and_then(|mut controls| {
+            let sender = self.sender.clone();
+            controls.attach(move |event| {
+                let _ = sender.send(event);
+            })?;
+            Ok(controls)
+        });
+        match created {
+            Ok(controls) => *self.controls.borrow_mut() = Some(controls),
+            Err(_) => self.failed.set(true),
+        }
     }
 
     fn handle_events(
@@ -82,6 +106,7 @@ impl Media {
         controller: &Rc<RefCell<Controller>>,
         notifier: &Rc<Notifier>,
     ) {
+        self.ensure_controls(window);
         let mut handled = false;
         while let Ok(event) = self.events.try_recv() {
             handled = true;
@@ -150,18 +175,41 @@ impl Media {
             );
             return;
         }
-        let _ = self.controls.borrow_mut().set_metadata(MediaMetadata {
-            title: Some(&title),
-            artist: track.metadata.artist.as_deref(),
-            album: track.metadata.album.as_deref(),
-            duration: Some(Duration::from_secs_f64(track.duration_secs())),
-            cover_url: None,
-        });
+        // souvlaki's Windows backend only writes the fields
+        // that are present, so an absent artist or album would
+        // keep the previous track's: clear them with empty
+        // strings there. The other backends replace the whole
+        // metadata, where absent already means cleared.
+        #[cfg(target_os = "windows")]
+        let (artist, album) = (
+            Some(track.metadata.artist.as_deref().unwrap_or("")),
+            Some(track.metadata.album.as_deref().unwrap_or("")),
+        );
+        #[cfg(not(target_os = "windows"))]
+        let (artist, album) = (
+            track.metadata.artist.as_deref(),
+            track.metadata.album.as_deref(),
+        );
+        if let Some(controls) = self.controls.borrow_mut().as_mut() {
+            let _ = controls.set_metadata(MediaMetadata {
+                title: Some(&title),
+                artist,
+                album,
+                duration: Some(Duration::from_secs_f64(track.duration_secs())),
+                cover_url: None,
+            });
+        }
     }
 
     /// Push the current track's metadata and the playback state
     /// to the OS, when they changed.
     pub(crate) fn sync(&self, controller: &Controller) {
+        // Until the controls exist there is nothing to push to,
+        // and the anchors must stay untouched so the first sync
+        // after creation sends the full state.
+        if self.controls.borrow().is_none() {
+            return;
+        }
         let track_id = controller.current().map(|track| track.id.clone());
         if track_id != *self.metadata_track.borrow() {
             if let Some(track) = controller.current() {
@@ -195,7 +243,9 @@ impl Media {
                 },
                 _ => MediaPlayback::Stopped,
             };
-            let _ = self.controls.borrow_mut().set_playback(playback);
+            if let Some(controls) = self.controls.borrow_mut().as_mut() {
+                let _ = controls.set_playback(playback);
+            }
             *self.playback.borrow_mut() = Some(PlaybackAnchor {
                 state,
                 track: track_id,
@@ -206,15 +256,57 @@ impl Media {
     }
 }
 
-/// Create the media controls (when the platform allows) and start
-/// the timer that drains their events. The timer is returned
-/// because dropping it would stop it.
+/// Whether the native window exists yet, and the handle the
+/// media controls need from it.
+enum MediaWindow {
+    /// The native window has not been created yet (it appears
+    /// when the event loop starts), so creation waits.
+    NotReady,
+    /// Ready, with the HWND on Windows (souvlaki panics
+    /// without one) and no handle elsewhere.
+    Ready(Option<*mut c_void>),
+}
+
+#[cfg(target_os = "windows")]
+fn media_window(window: &AppWindow) -> MediaWindow {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let hwnd = window
+        .window()
+        .with_winit_window(|winit_window| {
+            match winit_window.window_handle().map(|handle| handle.as_raw()) {
+                Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as *mut c_void),
+                _ => None,
+            }
+        })
+        .flatten();
+    match hwnd {
+        Some(hwnd) => MediaWindow::Ready(Some(hwnd)),
+        None => MediaWindow::NotReady,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn media_window(window: &AppWindow) -> MediaWindow {
+    use slint::winit_030::WinitWindowAccessor;
+
+    if window.window().with_winit_window(|_| ()).is_some() {
+        MediaWindow::Ready(None)
+    } else {
+        MediaWindow::NotReady
+    }
+}
+
+/// Start the timer that creates the media controls (once the
+/// native window exists) and drains their events. The timer is
+/// returned because dropping it would stop it.
 pub(crate) fn wire_media(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
-) -> Option<(Rc<Media>, Timer)> {
-    let media = Media::new()?;
+) -> (Rc<Media>, Timer) {
+    let media = Media::new();
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, Duration::from_millis(10), {
         let media = media.clone();
@@ -228,5 +320,5 @@ pub(crate) fn wire_media(
             media.handle_events(&window, &controller, &notifier);
         }
     });
-    Some((media, timer))
+    (media, timer)
 }

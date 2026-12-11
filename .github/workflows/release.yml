@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  # A manual run builds every archive without releasing:
+  # the dry run for workflow changes.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,14 +28,16 @@ jobs:
           version=$(python3 -c 'import tomllib
           with open("Cargo.toml", "rb") as f:
               print(tomllib.load(f)["workspace"]["package"]["version"])')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "tag $GITHUB_REF_NAME does not match version $version" >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Extract the release notes from the changelog
+        if: github.ref_type == 'tag'
         run: bash scripts/release-notes.sh "${{ steps.version.outputs.version }}" > release-notes.md
       - name: Save the release notes
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v6
         with:
           name: release-notes
@@ -47,8 +52,33 @@ jobs:
           - platform: macos-arm64
             os: macos-26
             package: bash scripts/make-bundle.sh macos-arm64
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+            # Built in an Ubuntu 22.04 container so the binary
+            # runs on glibc 2.35 and later.
+            container: ubuntu:22.04
+            package: bash scripts/package.sh linux-x86_64
+          - platform: windows-x86_64
+            os: windows-2025
+            package: bash scripts/package.sh windows-x86_64
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     steps:
+      # The container starts bare: no git for checkout, no
+      # rustup, no build dependencies. The hosted runners
+      # bring all of these.
+      - name: Set up the container
+        if: matrix.platform == 'linux-x86_64'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git pkg-config python3 \
+            libasound2-dev libdbus-1-dev libfontconfig-dev
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --default-toolchain none --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v5
       - name: Install the pinned toolchain
         run: rustup toolchain install
@@ -64,10 +94,11 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: archive-${{ matrix.platform }}
-          path: target/bundle/LoopNest-*.zip
+          path: target/bundle/LoopNest-*
           if-no-files-found: error
 
   release:
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions:

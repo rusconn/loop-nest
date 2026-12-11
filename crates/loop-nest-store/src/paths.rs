@@ -1,9 +1,9 @@
 //! Where the settings files live.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[cfg(not(windows))]
-use std::env;
+use std::{env, path::Path};
 
 #[cfg(windows)]
 use directories::ProjectDirs;
