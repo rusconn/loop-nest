@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 
 - Windows support (x86_64): a portable executable with OS media controls; the media controls show it as an unknown application, as Windows names apps there from their installed identity, which a portable executable does not have
