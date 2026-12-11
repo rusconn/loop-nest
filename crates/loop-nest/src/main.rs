@@ -680,6 +680,8 @@ fn wire_drop(
                     set_caption_colors(window);
                     set_window_icons(window);
                 }
+                #[cfg(target_os = "macos")]
+                match_title_bar_to_background(window);
             }
             match event {
                 WindowEvent::ModifiersChanged(changed) => {
@@ -862,6 +864,42 @@ fn set_window_icons(window: &slint::Window) {
                 SendMessageW(hwnd, 0x0080, which, icon as isize); // WM_SETICON
             }
         }
+    }
+}
+
+/// Make the title bar the app's background color: a
+/// transparent title bar over a window background of the same
+/// gray, instead of the system dark title bar.
+#[cfg(target_os = "macos")]
+#[allow(unexpected_cfgs)] // objc 0.2 macros test cfg(cargo-clippy)
+fn match_title_bar_to_background(window: &slint::Window) {
+    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Some(ns_view) = window
+        .with_winit_window(|winit_window| {
+            match winit_window.window_handle().map(|handle| handle.as_raw()) {
+                Ok(RawWindowHandle::AppKit(handle)) => Some(handle.ns_view.as_ptr()),
+                _ => None,
+            }
+        })
+        .flatten()
+    else {
+        return;
+    };
+    let gray = 32.0 / 255.0;
+    unsafe {
+        let ns_window: *mut Object = msg_send![ns_view.cast::<Object>(), window];
+        let color: *mut Object = msg_send![
+            class!(NSColor),
+            colorWithSRGBRed: gray
+            green: gray
+            blue: gray
+            alpha: 1.0
+        ];
+        let _: () = msg_send![ns_window, setBackgroundColor: color];
+        let _: () = msg_send![ns_window, setTitlebarAppearsTransparent: true];
     }
 }
 
