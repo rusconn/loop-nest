@@ -1,6 +1,6 @@
 # LoopNest
 
-LoopNest is a cross-platform music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
+LoopNest is a music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
 
 ## Features
 
@@ -8,6 +8,7 @@ LoopNest is a cross-platform music player for PC game soundtracks. Game music fi
 - **Smooth playback** — click-free seeks, pauses, and track changes.
 - **Volume and pitch adjustment** — pitch from 50% to 150%, applied live while playing, with no click, gap, or stutter.
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
+- **Library search** — filter by title, artist, album, or file name, for libraries that hold many games' soundtracks at once.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **Memory efficient** — a native app with a small footprint.
 
@@ -42,8 +43,9 @@ Note: the Linux build is untested on a real Linux desktop yet, as the author has
 
 ## Usage
 
-- The two round buttons above the track list load music: the folder button **replaces** the library with a folder's contents; the stacked-files button **adds** individual files to the current library.
+- The round buttons above the track list load music: the folder button **replaces** the library with a folder's contents; the stacked-files button **adds** individual files to the current library.
 - Drag and drop works the same way: dropping a folder replaces the library, dropping files adds them.
+- The magnifier button searches the library. The filter stays applied after the search field closes; `Enter` in the field plays the first match.
 - Click a track to play it.
 
 ### Keyboard shortcuts
@@ -55,6 +57,8 @@ Note: the Linux build is untested on a real Linux desktop yet, as the author has
 | `Shift` + `↑` / `↓`      | Pitch ±1%                     |
 | `Space` or `p`           | Play / pause                  |
 | `m`                      | Mute                          |
+| `Cmd`/`Ctrl` + `F`       | Search the library            |
+| `Esc`                    | Close the search field        |
 
 ## Supported formats
 
