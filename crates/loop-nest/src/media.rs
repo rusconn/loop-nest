@@ -1,6 +1,5 @@
 use std::{
     cell::{Cell, RefCell},
-    ffi::c_void,
     rc::Rc,
     sync::mpsc,
     time::{Duration, Instant},
@@ -8,22 +7,14 @@ use std::{
 
 use slint::{ComponentHandle, Timer, TimerMode};
 use souvlaki::{
-    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
-    SeekDirection,
+    MediaControlEvent, MediaControls, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection,
 };
 
 use loop_nest_app::Controller;
 use loop_nest_core::{PlaybackState, Track};
 
-#[cfg(target_os = "macos")]
-use crate::now_playing;
+use crate::platform::{MediaWindow, media as platform_media};
 use crate::{AppWindow, Notifier, display_title, sync_transport};
-
-/// The app icon, offered to the OS as the Now Playing artwork:
-/// most tracks have no artwork of their own, and an empty
-/// artwork area looks broken.
-#[cfg(target_os = "macos")]
-static ICON_PNG: &[u8] = include_bytes!("../AppIcon-512.png");
 
 /// OS media controls via souvlaki: events arrive on a channel
 /// from souvlaki's own thread and are drained on a timer. The
@@ -36,8 +27,7 @@ pub(crate) struct Media {
     events: mpsc::Receiver<MediaControlEvent>,
     metadata_track: RefCell<Option<String>>,
     playback: RefCell<Option<PlaybackAnchor>>,
-    #[cfg(target_os = "macos")]
-    artwork: Option<now_playing::Artwork>,
+    artwork: platform_media::Artwork,
 }
 
 /// The playback state last pushed to the OS, with the position
@@ -58,8 +48,6 @@ struct PlaybackAnchor {
 impl Media {
     fn new() -> Rc<Self> {
         let (sender, events) = mpsc::channel();
-        #[cfg(target_os = "macos")]
-        let artwork = now_playing::Artwork::new(ICON_PNG);
         Rc::new(Self {
             controls: RefCell::new(None),
             failed: Cell::new(false),
@@ -67,8 +55,7 @@ impl Media {
             events,
             metadata_track: RefCell::new(None),
             playback: RefCell::new(None),
-            #[cfg(target_os = "macos")]
-            artwork,
+            artwork: platform_media::Artwork::new(),
         })
     }
 
@@ -79,7 +66,7 @@ impl Media {
         if self.controls.borrow().is_some() || self.failed.get() {
             return;
         }
-        let MediaWindow::Ready(hwnd) = media_window(window) else {
+        let MediaWindow::Ready(hwnd) = platform_media::media_window(window) else {
             return;
         };
         let config = PlatformConfig {
@@ -158,47 +145,16 @@ impl Media {
         }
     }
 
-    /// Push the track's metadata to the OS. On macOS this goes
-    /// through the direct bridge (see `now_playing`) when the
-    /// artwork is available; elsewhere, and as the macOS
-    /// fallback, souvlaki does it.
+    /// Push the track's metadata to the OS; how differs by
+    /// platform (see `platform::media`).
     fn set_os_metadata(&self, track: &Track) {
         let title = display_title(track);
-        #[cfg(target_os = "macos")]
-        if let Some(artwork) = &self.artwork {
-            now_playing::set_metadata(
-                artwork,
-                &title,
-                track.metadata.artist.as_deref(),
-                track.metadata.album.as_deref(),
-                track.duration_secs(),
-            );
-            return;
-        }
-        // souvlaki's Windows backend only writes the fields
-        // that are present, so an absent artist or album would
-        // keep the previous track's: clear them with empty
-        // strings there. The other backends replace the whole
-        // metadata, where absent already means cleared.
-        #[cfg(target_os = "windows")]
-        let (artist, album) = (
-            Some(track.metadata.artist.as_deref().unwrap_or("")),
-            Some(track.metadata.album.as_deref().unwrap_or("")),
+        platform_media::set_metadata(
+            &self.artwork,
+            self.controls.borrow_mut().as_mut(),
+            track,
+            &title,
         );
-        #[cfg(not(target_os = "windows"))]
-        let (artist, album) = (
-            track.metadata.artist.as_deref(),
-            track.metadata.album.as_deref(),
-        );
-        if let Some(controls) = self.controls.borrow_mut().as_mut() {
-            let _ = controls.set_metadata(MediaMetadata {
-                title: Some(&title),
-                artist,
-                album,
-                duration: Some(Duration::from_secs_f64(track.duration_secs())),
-                cover_url: None,
-            });
-        }
     }
 
     /// Push the current track's metadata and the playback state
@@ -253,48 +209,6 @@ impl Media {
                 sent_at: Instant::now(),
             });
         }
-    }
-}
-
-/// Whether the native window exists yet, and the handle the
-/// media controls need from it.
-enum MediaWindow {
-    /// The native window has not been created yet (it appears
-    /// when the event loop starts), so creation waits.
-    NotReady,
-    /// Ready, with the HWND on Windows (souvlaki panics
-    /// without one) and no handle elsewhere.
-    Ready(Option<*mut c_void>),
-}
-
-#[cfg(target_os = "windows")]
-fn media_window(window: &AppWindow) -> MediaWindow {
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    let hwnd = window
-        .window()
-        .with_winit_window(|winit_window| {
-            match winit_window.window_handle().map(|handle| handle.as_raw()) {
-                Ok(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get() as *mut c_void),
-                _ => None,
-            }
-        })
-        .flatten();
-    match hwnd {
-        Some(hwnd) => MediaWindow::Ready(Some(hwnd)),
-        None => MediaWindow::NotReady,
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn media_window(window: &AppWindow) -> MediaWindow {
-    use slint::winit_030::WinitWindowAccessor;
-
-    if window.window().with_winit_window(|_| ()).is_some() {
-        MediaWindow::Ready(None)
-    } else {
-        MediaWindow::NotReady
     }
 }
 
