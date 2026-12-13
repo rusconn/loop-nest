@@ -2,9 +2,6 @@ use crate::AppWindow;
 
 pub(crate) mod media;
 
-#[allow(unexpected_cfgs)] // objc 0.2 macros test cfg(cargo-clippy)
-pub(crate) mod now_playing;
-
 /// The platform's system monospace, by family name (see
 /// ui-font-family in app-window.slint for why it is chosen
 /// here). A missing family falls back to a proportional font,

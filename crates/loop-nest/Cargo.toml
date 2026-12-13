@@ -20,8 +20,6 @@ slint = { version = "1", default-features = false, features = [
 souvlaki = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block = "0.1"
-core-graphics = "0.25"
 objc = "0.2"
 
 [build-dependencies]
