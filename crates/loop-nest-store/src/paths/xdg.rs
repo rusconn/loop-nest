@@ -1,48 +1,22 @@
-//! Where the settings files live.
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
-use std::path::PathBuf;
+use super::AppPaths;
 
-#[cfg(not(windows))]
-use std::{env, path::Path};
-
-#[cfg(windows)]
-use directories::ProjectDirs;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AppPaths {
-    pub config_file: PathBuf,
-    pub tracks_file: PathBuf,
-    pub state_file: PathBuf,
+/// macOS follows the XDG layout too, so the files live at
+/// the same paths as on Linux (dotfiles-friendly) instead of
+/// under ~/Library/Application Support.
+pub(super) fn app_paths() -> Option<AppPaths> {
+    xdg_paths(
+        env::var("XDG_CONFIG_HOME").ok().as_deref(),
+        env::var("XDG_STATE_HOME").ok().as_deref(),
+        env::var("HOME").ok().as_deref(),
+    )
 }
 
-#[must_use]
-pub fn app_paths() -> Option<AppPaths> {
-    #[cfg(windows)]
-    {
-        let dirs = ProjectDirs::from("io.github", "rusconn", "loop-nest")?;
-        let config_dir = dirs.config_dir();
-        let state_dir = dirs.state_dir().unwrap_or(config_dir);
-        Some(AppPaths {
-            config_file: config_dir.join("config.toml"),
-            tracks_file: config_dir.join("tracks.json"),
-            state_file: state_dir.join("state.json"),
-        })
-    }
-    #[cfg(not(windows))]
-    {
-        // macOS follows the XDG layout too, so the files live at
-        // the same paths as on Linux (dotfiles-friendly) instead of
-        // under ~/Library/Application Support.
-        xdg_paths(
-            env::var("XDG_CONFIG_HOME").ok().as_deref(),
-            env::var("XDG_STATE_HOME").ok().as_deref(),
-            env::var("HOME").ok().as_deref(),
-        )
-    }
-}
-
-#[cfg(not(windows))]
-fn xdg_paths(
+pub(super) fn xdg_paths(
     xdg_config: Option<&str>,
     xdg_state: Option<&str>,
     home: Option<&str>,
@@ -60,7 +34,6 @@ fn xdg_paths(
 /// An XDG base directory: the variable wins when it holds an
 /// absolute path (the spec ignores relative values); otherwise
 /// the default under the home directory.
-#[cfg(not(windows))]
 fn xdg_dir(var: Option<&str>, home: &Path, default: &str) -> PathBuf {
     match var {
         Some(value) if Path::new(value).is_absolute() => PathBuf::from(value),
@@ -68,7 +41,7 @@ fn xdg_dir(var: Option<&str>, home: &Path, default: &str) -> PathBuf {
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
