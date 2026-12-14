@@ -10,7 +10,7 @@ LoopNest is a music player for PC game soundtracks. Game music files often carry
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
 - **Library search** — filter by title, artist, album, or file name, for libraries that hold many games' soundtracks at once.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
-- **Memory efficient** — a native app with a small footprint.
+- **Lightweight** — a native app in a single ~15 MB binary, using roughly ~45 MB of memory while playing.
 
 ## Requirements
 
