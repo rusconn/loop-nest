@@ -1,3 +1,4 @@
+import { Palette } from "theme.slint";
 export struct TrackRow {
     title: string,
     duration: string,
@@ -29,7 +30,7 @@ export component TrackList inherits Rectangle {
 
             for track in root.tracks: Rectangle {
                 height: 26px;
-                background: row-touch.has-hover ? #2b2b2b : transparent;
+                background: row-touch.has-hover ? Palette.surface : transparent;
 
                 HorizontalLayout {
                     padding-left: 16px;
@@ -38,7 +39,7 @@ export component TrackList inherits Rectangle {
 
                     Text {
                         text: track.title;
-                        color: track.index == root.current-index ? #8bbdf9 : #eeeeee;
+                        color: track.index == root.current-index ? Palette.accent : Palette.foreground;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                         overflow: elide;
@@ -46,7 +47,7 @@ export component TrackList inherits Rectangle {
 
                     Text {
                         text: track.duration;
-                        color: #9a9a9a;
+                        color: Palette.foreground-dim;
                         vertical-alignment: center;
                     }
                 }
@@ -81,7 +82,7 @@ export component TrackList inherits Rectangle {
             height: bar.thumb-h;
             y: (parent.height - self.height) * bar.frac;
             border-radius: 3px;
-            background: #eeeeee;
+            background: Palette.foreground;
             opacity: 0.45;
         }
 

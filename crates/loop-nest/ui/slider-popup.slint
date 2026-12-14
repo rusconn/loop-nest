@@ -1,3 +1,4 @@
+import { Palette } from "theme.slint";
 import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
 
 // The volume/pitch popup: a vertical slider with a numeric
@@ -58,9 +59,9 @@ export component SliderPopup inherits PopupWindow {
         Rectangle {
             width: 44px;
             height: 198px;
-            background: #2d2d2d;
+            background: Palette.surface;
             border-width: 1px;
-            border-color: #505050;
+            border-color: Palette.border;
             border-radius: 6px;
 
             Text {
@@ -69,7 +70,7 @@ export component SliderPopup inherits PopupWindow {
                 width: 44px;
                 horizontal-alignment: center;
                 text: root.value-text;
-                color: #e2e2e2;
+                color: Palette.foreground;
             }
 
             VerticalSlider {
@@ -104,7 +105,7 @@ export component SliderPopup inherits PopupWindow {
         height: 8px;
         x: (parent.width - self.width) / 2;
         y: 198px;
-        fill: #2d2d2d;
+        fill: Palette.surface;
         commands: "M 0 0 L 14 0 L 7 8 Z";
     }
 }

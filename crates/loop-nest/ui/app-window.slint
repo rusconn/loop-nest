@@ -1,3 +1,4 @@
+import { Palette } from "theme.slint";
 import { RoundButton, ShortcutKeys } from "widgets.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { PlayerPill } from "player.slint";
@@ -21,7 +22,7 @@ export component AppWindow inherits Window {
     default-font-family: root.ui-font-family;
     default-font-weight: 600;
     default-font-size: 13px;
-    background: #202020;
+    background: Palette.background;
     min-width: 300px;
     min-height: 340px;
     preferred-width: 300px;
@@ -226,7 +227,7 @@ export component AppWindow inherits Window {
 
                         Image {
                             source: @image-url("icons/search.svg");
-                            colorize: #9a9a9a;
+                            colorize: Palette.foreground-dim;
                             width: 20px;
                             height: 20px;
                             x: (parent.width - self.width) / 2;
@@ -246,15 +247,15 @@ export component AppWindow inherits Window {
                             height: 28px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 14px;
-                            background: #2b2b2b;
+                            background: Palette.surface;
                             border-width: 1px;
-                            border-color: #444444;
+                            border-color: Palette.border;
 
                             if root.search-query == "" && !field.has-focus: Text {
                                 x: 12px;
                                 height: 100%;
                                 text: "Search";
-                                color: #9a9a9a;
+                                color: Palette.foreground-dim;
                                 vertical-alignment: center;
                             }
 
@@ -283,9 +284,9 @@ export component AppWindow inherits Window {
                                 x: 12px;
                                 width: parent.width - 24px;
                                 height: 100%;
-                                color: #eeeeee;
-                                selection-background-color: #5b8dd9;
-                                selection-foreground-color: #ffffff;
+                                color: Palette.foreground;
+                                selection-background-color: Palette.accent-strong;
+                                selection-foreground-color: Palette.foreground;
                                 single-line: true;
                                 vertical-alignment: center;
                                 text <=> root.search-query;
@@ -412,9 +413,9 @@ export component AppWindow inherits Window {
         height: notice-label.preferred-height + 16px;
         // Above the player pill (48 px) and its bottom margin.
         y: parent.height - self.height - 66px;
-        background: #3a3a3a;
+        background: Palette.surface-raised;
         border-width: 1px;
-        border-color: #555555;
+        border-color: Palette.border;
         border-radius: 8px;
         opacity: root.notice-visible ? 1 : 0;
         animate opacity { duration: 200ms; }
@@ -424,7 +425,7 @@ export component AppWindow inherits Window {
             y: 8px;
             width: parent.width - 24px;
             text: root.notice;
-            color: #eeeeee;
+            color: Palette.foreground;
             wrap: word-wrap;
         }
 
@@ -438,11 +439,11 @@ export component AppWindow inherits Window {
     }
 
     if root.drop-hover: Rectangle {
-        background: #80808040;
+        background: Palette.overlay;
 
         Text {
             text: "Drop to open the folder or file";
-            color: #eeeeee;
+            color: Palette.foreground;
             width: 100%;
             height: 100%;
             horizontal-alignment: center;

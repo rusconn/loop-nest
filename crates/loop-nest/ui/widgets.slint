@@ -1,3 +1,4 @@
+import { Palette } from "theme.slint";
 export component RoundButton inherits Rectangle {
     in property <image> icon;
     // A toggled-on look, for a button whose feature stays in
@@ -9,11 +10,11 @@ export component RoundButton inherits Rectangle {
     width: 34px;
     height: 34px;
     border-radius: 17px;
-    background: touch.has-hover ? #323232 : transparent;
+    background: touch.has-hover ? Palette.surface : transparent;
 
     Image {
         source: root.icon;
-        colorize: root.active ? #8bbdf9 : #eeeeee;
+        colorize: root.active ? Palette.accent : Palette.foreground;
         width: 20px;
         height: 20px;
         x: (parent.width - self.width) / 2;
@@ -39,12 +40,12 @@ export component IconButton inherits Rectangle {
     width: 28px;
     height: 28px;
     border-radius: 14px;
-    background: touch.has-hover && root.enabled ? #80808026 : transparent;
+    background: touch.has-hover && root.enabled ? Palette.overlay : transparent;
     opacity: root.enabled ? 1 : 0.4;
 
     Image {
         source: root.icon;
-        colorize: root.active ? #8bbdf9 : #e2e2e2;
+        colorize: root.active ? Palette.accent : Palette.foreground;
         width: 20px;
         height: 20px;
         x: (parent.width - self.width) / 2;
@@ -87,7 +88,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 10px;
         border-radius: 5px;
-        background: #5b8dd9;
+        background: Palette.accent-strong;
         opacity: 0.35;
     }
 
@@ -97,7 +98,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: #444444;
+        background: Palette.border;
     }
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
@@ -106,7 +107,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: #5b8dd9;
+        background: Palette.accent-strong;
     }
 
     Rectangle {
@@ -115,7 +116,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: #e2e2e2;
+        background: Palette.foreground;
     }
 
     Rectangle {
@@ -124,7 +125,7 @@ export component SeekBar inherits Rectangle {
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: #e2e2e2;
+        background: Palette.foreground;
         visible: root.seeking || touch.has-hover;
     }
 
@@ -198,7 +199,7 @@ export component VerticalSlider inherits Rectangle {
         y: 6px;
         height: root.span;
         border-radius: 2px;
-        background: #555555;
+        background: Palette.foreground-dim;
     }
 
     Rectangle {
@@ -207,7 +208,7 @@ export component VerticalSlider inherits Rectangle {
         y: 6px + root.span * (1 - root.fraction);
         height: root.span * root.fraction;
         border-radius: 2px;
-        background: #e2e2e2;
+        background: Palette.foreground;
     }
 
     Rectangle {
@@ -216,7 +217,7 @@ export component VerticalSlider inherits Rectangle {
         width: 14px;
         height: 14px;
         border-radius: 7px;
-        background: #e2e2e2;
+        background: Palette.foreground;
     }
 
     scope := FocusScope {
