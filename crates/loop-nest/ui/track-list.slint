@@ -30,7 +30,7 @@ export component TrackList inherits Rectangle {
 
             for track in root.tracks: Rectangle {
                 height: 26px;
-                background: row-touch.has-hover ? Palette.surface : transparent;
+                background: row-touch.has-hover ? Palette.surface.darker(0.1) : transparent;
 
                 HorizontalLayout {
                     padding-left: 16px;

@@ -40,7 +40,7 @@ export component IconButton inherits Rectangle {
     width: 28px;
     height: 28px;
     border-radius: self.width / 2;
-    background: touch.has-hover && root.enabled ? Palette.overlay : transparent;
+    background: touch.has-hover && root.enabled ? Palette.overlay.with-alpha(0.15) : transparent;
     opacity: root.enabled ? 1 : 0.4;
 
     Image {
