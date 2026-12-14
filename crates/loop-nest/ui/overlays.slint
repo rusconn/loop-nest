@@ -1,0 +1,47 @@
+import { Palette } from "theme.slint";
+
+// Transient notice (snackbar) shown above the player.
+export component Notice inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> shown: false;
+    callback dismissed();
+
+    height: notice-label.preferred-height + 16px;
+    background: Palette.surface-raised;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 8px;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 200ms; }
+
+    notice-label := Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        text: root.text;
+        color: Palette.foreground;
+        wrap: word-wrap;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        enabled: root.shown;
+        clicked => {
+            root.dismissed();
+        }
+    }
+}
+
+// Shown while a file drag from outside hovers over the window.
+export component DropOverlay inherits Rectangle {
+    background: Palette.overlay;
+
+    Text {
+        text: "Drop to open the folder or file";
+        color: Palette.foreground;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

@@ -2,6 +2,8 @@ import { Palette } from "theme.slint";
 import { RoundButton, ShortcutKeys } from "widgets.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { PlayerPill } from "player.slint";
+import { Toolbar } from "toolbar.slint";
+import { Notice, DropOverlay } from "overlays.slint";
 
 export component AppWindow inherits Window {
     title: "LoopNest";
@@ -173,170 +175,22 @@ export component AppWindow inherits Window {
         }
 
         VerticalLayout {
-            if !root.search-open: HorizontalLayout {
-                alignment: space-evenly;
-                padding-top: 4px;
-                padding-bottom: 6px;
-
-                RoundButton {
-                    icon: @image-url("icons/folder-fill.svg");
-                    clicked => {
-                        root.open-folder();
-                    }
-                }
-
-                RoundButton {
-                    icon: @image-url("icons/files-fill.svg");
-                    clicked => {
-                        root.add-files();
-                    }
-                }
-
-                RoundButton {
-                    icon: @image-url("icons/search.svg");
-                    active: root.search-active;
-                    clicked => {
-                        root.open-search();
-                    }
-                }
-            }
-
-            // The search row takes the button row's place (same
-            // height, so the layout does not jump). Esc and
-            // Ctrl-[ close it, as does the close button; the
-            // filter stays in effect either way.
-            if root.search-open: FocusScope {
-                key-pressed(event) => {
-                    if event.text == Key.Escape || (event.text == "[" && event.modifiers.meta) {
-                        root.close-search();
-                        return accept;
-                    }
-                    reject
-                }
-
-                HorizontalLayout {
-                    padding-top: 4px;
-                    padding-bottom: 6px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 8px;
-
-                    Rectangle {
-                        width: 34px;
-                        height: 34px;
-
-                        Image {
-                            source: @image-url("icons/search.svg");
-                            colorize: Palette.foreground-dim;
-                            width: 20px;
-                            height: 20px;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                        }
-                    }
-
-                    // The pill is shorter than the row's other
-                    // items, so it sits centered in a full-height
-                    // slot.
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 34px;
-
-                        Rectangle {
-                            width: 100%;
-                            height: 28px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 14px;
-                            background: Palette.surface;
-                            border-width: 1px;
-                            border-color: Palette.border;
-
-                            if root.search-query == "" && !field.has-focus: Text {
-                                x: 12px;
-                                height: 100%;
-                                text: "Search";
-                                color: Palette.foreground-dim;
-                                vertical-alignment: center;
-                            }
-
-                            field := TextInput {
-                            // Mirrors the root's request counter;
-                            // a change applies the requested
-                            // selection (see the root properties).
-                            property <int> selection-request: root.search-selection-request;
-
-                                changed selection-request => {
-                                    self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
-                                }
-
-                            // Cmd+F on an already open field
-                            // focuses it again (see open-search).
-                            property <int> focus-request: root.search-focus-request;
-
-                                changed focus-request => {
-                                    self.focus();
-                                    self.select-all();
-                                }
-                                changed has-focus => {
-                                    root.search-field-focused = self.has-focus;
-                                }
-
-                                x: 12px;
-                                width: parent.width - 24px;
-                                height: 100%;
-                                color: Palette.foreground;
-                                selection-background-color: Palette.accent-strong;
-                                selection-foreground-color: Palette.foreground;
-                                single-line: true;
-                                vertical-alignment: center;
-                                text <=> root.search-query;
-
-                                // The macOS text bindings (Ctrl-A/B/
-                            // D/E/F/H/K/T/W/Y; Slint reports the
-                            // physical Control key as `meta`) are
-                            // handled before the field sees the
-                            // key, and applied on the Rust side.
-                            // While an IME composition is active
-                            // the keys belong to the input method.
-                            key-pressed(event) => {
-                                    if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
-                                        && (event.text == "a" || event.text == "A"
-                                        || event.text == "b" || event.text == "B"
-                                        || event.text == "d" || event.text == "D"
-                                        || event.text == "e" || event.text == "E"
-                                        || event.text == "f" || event.text == "F"
-                                        || event.text == "h" || event.text == "H"
-                                        || event.text == "k" || event.text == "K"
-                                        || event.text == "t" || event.text == "T"
-                                        || event.text == "w" || event.text == "W"
-                                        || event.text == "y" || event.text == "Y") {
-                                        root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
-                                        return accept;
-                                    }
-                                    reject
-                                }
-                                edited => {
-                                    root.search-edited(self.text);
-                                }
-                                accepted => {
-                                    root.close-search();
-                                    root.search-accepted();
-                                }
-                                init => {
-                                    self.focus();
-                                    self.select-all();
-                                }
-                            }
-                        }
-                    }
-
-                    RoundButton {
-                        icon: @image-url("icons/close.svg");
-                        clicked => {
-                            root.close-search();
-                        }
-                    }
-                }
+            Toolbar {
+                search-open: root.search-open;
+                search-active: root.search-active;
+                search-query <=> root.search-query;
+                search-field-focused <=> root.search-field-focused;
+                search-focus-request: root.search-focus-request;
+                search-selection-anchor: root.search-selection-anchor;
+                search-selection-cursor: root.search-selection-cursor;
+                search-selection-request: root.search-selection-request;
+                open-folder => { root.open-folder(); }
+                add-files => { root.add-files(); }
+                open-search => { root.open-search(); }
+                close-search => { root.close-search(); }
+                search-edited(q) => { root.search-edited(q); }
+                search-accepted => { root.search-accepted(); }
+                search-edit-key(k, shift, anchor, cursor) => { root.search-edit-key(k, shift, anchor, cursor); }
             }
 
             TrackList {
@@ -407,47 +261,15 @@ export component AppWindow inherits Window {
         }
     }
 
-    Rectangle {
+    Notice {
         x: 16px;
         width: parent.width - 32px;
-        height: notice-label.preferred-height + 16px;
         // Above the player pill (48 px) and its bottom margin.
         y: parent.height - self.height - 66px;
-        background: Palette.surface-raised;
-        border-width: 1px;
-        border-color: Palette.border;
-        border-radius: 8px;
-        opacity: root.notice-visible ? 1 : 0;
-        animate opacity { duration: 200ms; }
-
-        notice-label := Text {
-            x: 12px;
-            y: 8px;
-            width: parent.width - 24px;
-            text: root.notice;
-            color: Palette.foreground;
-            wrap: word-wrap;
-        }
-
-        TouchArea {
-            mouse-cursor: pointer;
-            enabled: root.notice-visible;
-            clicked => {
-                root.dismiss-notice();
-            }
-        }
+        text: root.notice;
+        shown: root.notice-visible;
+        dismissed => { root.dismiss-notice(); }
     }
 
-    if root.drop-hover: Rectangle {
-        background: Palette.overlay;
-
-        Text {
-            text: "Drop to open the folder or file";
-            color: Palette.foreground;
-            width: 100%;
-            height: 100%;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
+    if root.drop-hover: DropOverlay { }
 }

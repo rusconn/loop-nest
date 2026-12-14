@@ -2,8 +2,8 @@ import { Palette } from "theme.slint";
 import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
 
 // The volume/pitch popup: a vertical slider with a numeric
-// readout and one action button, in a fixed-size shell (the
-// children sit at absolute positions; the shell never resizes).
+// readout and one action button. The shell sizes itself from
+// its contents, so changing a part's size keeps the centering.
 // Popups are separate item trees, so the shortcut keys are
 // re-declared here and forwarded to the host.
 export component SliderPopup inherits PopupWindow {
@@ -30,9 +30,9 @@ export component SliderPopup inherits PopupWindow {
     close-policy: close-on-click-outside;
     forward-focus: keys;
     width: 44px;
-    height: 206px;
-    // Centered over the 28 px host button: (28 - 44) / 2.
-    x: -8px;
+    height: body.preferred-height + tail.height;
+    // Centered over the 28 px host button.
+    x: (28px - self.width) / 2;
     y: -self.height;
 
     keys := ShortcutKeys {
@@ -56,55 +56,61 @@ export component SliderPopup inherits PopupWindow {
             root.plain-step(d);
         }
 
-        Rectangle {
-            width: 44px;
-            height: 198px;
+        body := Rectangle {
+            width: root.width;
+            height: self.preferred-height;
             background: Palette.surface;
             border-width: 1px;
             border-color: Palette.border;
             border-radius: 6px;
 
-            Text {
-                x: 0;
-                y: 8px;
-                width: 44px;
-                horizontal-alignment: center;
-                text: root.value-text;
-                color: Palette.foreground;
-            }
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
 
-            VerticalSlider {
-                x: 8px;
-                y: 31px;
-                minimum: root.minimum;
-                maximum: root.maximum;
-                step: root.step;
-                value <=> root.value;
-                changed(v) => {
-                    root.changed(v);
+                Text {
+                    horizontal-alignment: center;
+                    text: root.value-text;
+                    color: Palette.foreground;
                 }
-                released(v) => {
-                    root.released(v);
-                }
-            }
 
-            IconButton {
-                x: 8px;
-                y: 161px;
-                icon: root.action-icon;
-                active: root.action-active;
-                clicked => {
-                    root.action-clicked();
+                HorizontalLayout {
+                    alignment: center;
+
+                    VerticalSlider {
+                        minimum: root.minimum;
+                        maximum: root.maximum;
+                        step: root.step;
+                        value <=> root.value;
+                        changed(v) => {
+                            root.changed(v);
+                        }
+                        released(v) => {
+                            root.released(v);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    IconButton {
+                        icon: root.action-icon;
+                        active: root.action-active;
+                        clicked => {
+                            root.action-clicked();
+                        }
+                    }
                 }
             }
         }
     }
 
-    Path {
+    tail := Path {
         width: 14px;
         height: 8px;
         x: (parent.width - self.width) / 2;
-        y: 198px;
+        y: parent.height - self.height;
         fill: Palette.surface;
         commands: "M 0 0 L 14 0 L 7 8 Z";
     }
