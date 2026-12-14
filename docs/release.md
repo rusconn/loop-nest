@@ -7,6 +7,6 @@
 5. `git add .`
 6. `git commit -m "chore: release v<version>"`
 7. `git tag v<version>`
-8. `git push origin main --follow-tags`
+8. `git push origin main v<version>`
 
 これで CI が走って成功すれば完了。
