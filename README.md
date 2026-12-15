@@ -2,6 +2,8 @@
 
 LoopNest is a music player for PC game soundtracks. Game music files often carry loop tags marking the section that is meant to repeat; LoopNest loops that section seamlessly and sample-accurately, the way it loops in the game itself, and tracks without loop tags simply loop as a whole.
 
+A [web version](https://loop-nest.web.app/) is also available for trying LoopNest out or for use on mobile.
+
 ## Features
 
 - **Precise seamless looping** — loops the `LOOPSTART` / `LOOPLENGTH` (or `LOOPEND`) section with no gap or click at the join; tracks without loop tags loop as a whole.
