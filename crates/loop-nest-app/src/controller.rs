@@ -1,12 +1,17 @@
 //! The player controller: the stores, the scanned library and the
 //! current playback, driven by the GUI.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, TryRecvError, channel},
+    thread,
+};
 
-use loop_nest_audio::{Error, Player};
+use loop_nest_audio::{Error, Player, measure_loudness, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    ConfigStore, Notice, StateStore, TrackEntry, TracksStore, WindowGeometry, app_paths,
+    ConfigStore, LoudnessRecord, Notice, StateStore, TrackEntry, TracksStore, WindowGeometry,
+    app_paths,
 };
 
 use crate::{
@@ -31,6 +36,17 @@ impl SaveTarget {
     }
 }
 
+/// A loudness measurement running on a background thread for a
+/// track selected before its loudness was cached. Playback of the
+/// selected track starts when the measurement lands, unless the
+/// selection moved on or playback was paused meanwhile.
+struct PendingMeasurement {
+    track: Track,
+    index: usize,
+    start_when_done: bool,
+    receiver: Receiver<Option<LoudnessRecord>>,
+}
+
 pub struct Controller {
     tracks: TracksStore,
     state: StateStore,
@@ -41,6 +57,10 @@ pub struct Controller {
     visible: Vec<usize>,
     current: Option<usize>,
     player: Option<Player>,
+    /// The current track's loudness normalization gain, multiplied
+    /// into every volume applied to the player.
+    normalization_gain: f64,
+    pending_measurements: Vec<PendingMeasurement>,
     muted: bool,
     pending_volume: Option<(SaveTarget, Volume)>,
     pending_pitch: Option<(SaveTarget, Pitch)>,
@@ -71,6 +91,8 @@ impl Controller {
             visible: Vec::new(),
             current: None,
             player: None,
+            normalization_gain: 1.0,
+            pending_measurements: Vec::new(),
             muted: false,
             pending_volume: None,
             pending_pitch: None,
@@ -181,7 +203,10 @@ impl Controller {
         self.library = outcome.tracks;
         self.skipped = outcome.skipped;
         self.current = None;
-        self.player = None;
+        self.retire_player();
+        for pending in &mut self.pending_measurements {
+            pending.start_when_done = false;
+        }
         self.refresh_visible();
     }
 
@@ -201,27 +226,134 @@ impl Controller {
         self.tracks.get(&track.id).unwrap_or_default()
     }
 
-    /// Load the track at `index` and start playing it. On failure
-    /// the previous playback is left untouched.
+    /// Load the track at `index` and start playing it. The
+    /// previous track stops at once. When the track's loudness is
+    /// not cached yet, measurement runs on a background thread and
+    /// playback starts when it lands (see
+    /// [`Controller::poll_pending_measurements`]); the UI never
+    /// blocks on measurement.
     ///
     /// # Errors
     ///
     /// Returns the audio engine's error when the file cannot be loaded.
     pub fn select(&mut self, index: usize) -> Result<(), Error> {
-        let Some(track) = self.library.get(index) else {
+        let Some(track) = self.library.get(index).cloned() else {
             return Ok(());
         };
+        for pending in &mut self.pending_measurements {
+            pending.start_when_done = false;
+        }
+        if let Some(record) = self.state.state.loudness.get(&track.id).copied() {
+            let gain = normalization_gain(record.lufs, record.peak_dbfs);
+            return self.start_track(index, &track, gain);
+        }
+        self.retire_player();
+        self.current = Some(index);
+        self.normalization_gain = 1.0;
+        if let Some(pending) = self
+            .pending_measurements
+            .iter_mut()
+            .find(|pending| pending.track.id == track.id)
+        {
+            pending.index = index;
+            pending.start_when_done = true;
+            return Ok(());
+        }
+        let (sender, receiver) = channel();
+        let path = track.path.clone();
+        thread::spawn(move || {
+            let record = measure_loudness(&path).ok().and_then(|measured| {
+                let lufs = measured.loop_lufs.unwrap_or(measured.integrated_lufs);
+                lufs.is_finite().then_some(LoudnessRecord {
+                    lufs,
+                    peak_dbfs: measured.peak_dbfs,
+                })
+            });
+            let _ = sender.send(record);
+        });
+        self.pending_measurements.push(PendingMeasurement {
+            track,
+            index,
+            start_when_done: true,
+            receiver,
+        });
+        Ok(())
+    }
+
+    /// Stop the current player without blocking: dropping it
+    /// waits for its fade and the device queue to drain, which
+    /// must not stall the UI.
+    fn retire_player(&mut self) {
+        if let Some(player) = self.player.take() {
+            thread::spawn(move || drop(player));
+        }
+    }
+
+    fn start_track(&mut self, index: usize, track: &Track, gain: f64) -> Result<(), Error> {
         let settings = self.settings_for(track);
         let region = track.loop_region.map(|r| (r.start, Some(r.end)));
-        let gain = if self.muted {
+        let effective = if self.muted {
             0.0
         } else {
-            settings.volume.as_rate()
+            settings.volume.as_rate() * gain
         };
-        let player = Player::load_and_play(&track.path, region, settings.pitch.as_rate(), gain)?;
+        let player =
+            Player::load_and_play(&track.path, region, settings.pitch.as_rate(), effective)?;
+        self.normalization_gain = gain;
+        self.retire_player();
         self.player = Some(player);
         self.current = Some(index);
         Ok(())
+    }
+
+    /// Whether a loudness measurement is still running; the GUI
+    /// polls [`Controller::poll_pending_measurements`] at a short
+    /// interval while this holds.
+    #[must_use]
+    pub fn has_pending_measurement(&self) -> bool {
+        !self.pending_measurements.is_empty()
+    }
+
+    /// Collect finished loudness measurements: cache them, and
+    /// start playback for the selected track whose measurement
+    /// just landed. Returns the load error when that start fails.
+    pub fn poll_pending_measurements(&mut self) -> Option<Error> {
+        let mut start: Option<(usize, Track, f64)> = None;
+        let mut cached = false;
+        let mut index = 0;
+        while index < self.pending_measurements.len() {
+            match self.pending_measurements[index].receiver.try_recv() {
+                Ok(record) => {
+                    let pending = self.pending_measurements.remove(index);
+                    let gain = record.map_or(1.0, |record| {
+                        cached = true;
+                        self.state
+                            .state
+                            .loudness
+                            .insert(pending.track.id.clone(), record);
+                        normalization_gain(record.lufs, record.peak_dbfs)
+                    });
+                    if pending.start_when_done
+                        && self.current == Some(pending.index)
+                        && self
+                            .library
+                            .get(pending.index)
+                            .is_some_and(|track| track.id == pending.track.id)
+                    {
+                        start = Some((pending.index, pending.track, gain));
+                    }
+                }
+                Err(TryRecvError::Empty) => index += 1,
+                Err(TryRecvError::Disconnected) => {
+                    self.pending_measurements.remove(index);
+                }
+            }
+        }
+        if cached {
+            self.state.save();
+        }
+        let (index, track, gain) = start?;
+        self.start_track(index, &track, gain).err()
     }
 
     /// Toggle playback; with nothing loaded, start the current (or
@@ -231,34 +363,60 @@ impl Controller {
     ///
     /// Returns the audio engine's error when starting a track fails.
     pub fn toggle(&mut self) -> Result<(), Error> {
-        match &self.player {
-            Some(player) => {
-                player.toggle();
-                Ok(())
-            }
-            None if !self.visible.is_empty() => self.select(self.visible[0]),
-            None => Ok(()),
+        if let Some(player) = &self.player {
+            player.toggle();
+            return Ok(());
+        }
+        // While the selected track's loudness is being measured,
+        // toggling pauses or resumes the pending start.
+        if let Some(pending) = self.pending_for_current() {
+            pending.start_when_done = !pending.start_when_done;
+            return Ok(());
+        }
+        if let Some(current) = self.current {
+            // Selected but not loaded: its pending start was
+            // cancelled and the measurement has since landed.
+            self.select(current)
+        } else if self.visible.is_empty() {
+            Ok(())
+        } else {
+            self.select(self.visible[0])
         }
     }
 
-    /// Resume the loaded track.
-    pub fn play(&self) {
+    fn pending_for_current(&mut self) -> Option<&mut PendingMeasurement> {
+        let current = self.current?;
+        self.pending_measurements
+            .iter_mut()
+            .find(|pending| pending.index == current)
+    }
+
+    /// Resume the loaded track, or re-arm a pending start.
+    pub fn play(&mut self) {
         if let Some(player) = &self.player {
             player.play();
+        } else if let Some(pending) = self.pending_for_current() {
+            pending.start_when_done = true;
+        } else if let Some(current) = self.current {
+            let _ = self.select(current);
         }
     }
 
-    /// Pause the loaded track.
-    pub fn pause(&self) {
+    /// Pause the loaded track, or cancel a pending start.
+    pub fn pause(&mut self) {
         if let Some(player) = &self.player {
             player.pause();
+        } else if let Some(pending) = self.pending_for_current() {
+            pending.start_when_done = false;
         }
     }
 
-    /// Stop the loaded track.
-    pub fn stop(&self) {
+    /// Stop the loaded track, or cancel a pending start.
+    pub fn stop(&mut self) {
         if let Some(player) = &self.player {
             player.stop();
+        } else if let Some(pending) = self.pending_for_current() {
+            pending.start_when_done = false;
         }
     }
 
@@ -348,7 +506,7 @@ impl Controller {
     /// (the live half of a slider drag).
     pub fn apply_volume(&self, volume: Volume) {
         if let Some(player) = &self.player {
-            player.set_volume(volume.as_rate());
+            player.set_volume(volume.as_rate() * self.normalization_gain);
         }
     }
 
@@ -365,7 +523,7 @@ impl Controller {
             let gain = if muted {
                 0.0
             } else {
-                self.current_settings().volume.as_rate()
+                self.current_settings().volume.as_rate() * self.normalization_gain
             };
             player.set_volume(gain);
         }
@@ -537,9 +695,27 @@ impl Controller {
         }
     }
 
+    /// The playback state as presented: a track whose loudness
+    /// measurement is still running already counts as playing
+    /// (or paused, when its pending start was cancelled), so the
+    /// transport display does not flicker through a stopped
+    /// state for the few hundred milliseconds measurement takes.
     #[must_use]
     pub fn playback_state(&self) -> Option<PlaybackState> {
-        self.player.as_ref().map(Player::state)
+        if let Some(player) = &self.player {
+            return Some(player.state());
+        }
+        let current = self.current?;
+        self.pending_measurements
+            .iter()
+            .find(|pending| pending.index == current)
+            .map(|pending| {
+                if pending.start_when_done {
+                    PlaybackState::Playing
+                } else {
+                    PlaybackState::Paused
+                }
+            })
     }
 
     #[must_use]
@@ -588,6 +764,8 @@ mod tests {
             visible: vec![0],
             current: None,
             player: None,
+            normalization_gain: 1.0,
+            pending_measurements: Vec::new(),
             muted: false,
             pending_volume: None,
             pending_pitch: None,

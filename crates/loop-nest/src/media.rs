@@ -99,16 +99,16 @@ impl Media {
             handled = true;
             let result = match event {
                 MediaControlEvent::Play => {
-                    controller.borrow().play();
+                    controller.borrow_mut().play();
                     Ok(())
                 }
                 MediaControlEvent::Pause => {
-                    controller.borrow().pause();
+                    controller.borrow_mut().pause();
                     Ok(())
                 }
                 MediaControlEvent::Toggle => controller.borrow_mut().toggle(),
                 MediaControlEvent::Stop => {
-                    controller.borrow().stop();
+                    controller.borrow_mut().stop();
                     Ok(())
                 }
                 MediaControlEvent::Next => controller.borrow_mut().next_track(),

@@ -195,6 +195,7 @@ struct SyncTick {
     window: Weak<AppWindow>,
     controller: Rc<RefCell<Controller>>,
     media: Rc<media::Media>,
+    notifier: Rc<Notifier>,
 }
 
 impl SyncTick {
@@ -204,6 +205,9 @@ impl SyncTick {
         };
         let delay = {
             let mut controller = self.controller.borrow_mut();
+            if let Some(error) = controller.poll_pending_measurements() {
+                self.notifier.show(&window, &error.to_string());
+            }
             sync_transport(&window, &controller);
             controller.set_window_geometry(geometry::current_window_geometry(&window));
             self.media.sync(&controller);
@@ -225,6 +229,11 @@ impl SyncTick {
 /// that moved away.
 fn next_sync_delay(controller: &Controller) -> Duration {
     const BAR_CADENCE: Duration = Duration::from_millis(333);
+    if controller.has_pending_measurement() {
+        // A selected track starts as soon as its loudness
+        // measurement lands; poll closely until then.
+        return Duration::from_millis(10);
+    }
     if !controller.is_playing() {
         return BAR_CADENCE;
     }
@@ -845,6 +854,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window: window.as_weak(),
         controller: controller.clone(),
         media,
+        notifier: notifier.clone(),
     });
 
     wire_transport(&window, &controller, &notifier, &tick);

@@ -11,5 +11,7 @@ mod tracks;
 pub use config::{Config, ConfigStore};
 pub use notice::Notice;
 pub use paths::{AppPaths, app_paths};
-pub use state::{FingerprintRecord, State, StateStore, WindowGeometry, modified_nanos};
+pub use state::{
+    FingerprintRecord, LoudnessRecord, State, StateStore, WindowGeometry, modified_nanos,
+};
 pub use tracks::{TrackEntry, TracksStore};

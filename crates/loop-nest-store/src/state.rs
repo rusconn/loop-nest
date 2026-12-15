@@ -17,6 +17,17 @@ pub struct FingerprintRecord {
     pub fingerprint: String,
 }
 
+/// A track's measured loudness, cached by fingerprint in [`State`] so
+/// normalization does not re-measure on every play.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LoudnessRecord {
+    /// Integrated loudness in LUFS (the loop region's when the track
+    /// has one, else the whole track's).
+    pub lufs: f64,
+    /// Sample peak in dBFS.
+    pub peak_dbfs: f64,
+}
+
 /// The main window's geometry on this machine, in logical screen
 /// coordinates, restored on the next launch.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -39,6 +50,8 @@ pub struct State {
     pub last_folder: Option<PathBuf>,
     #[serde(default)]
     pub fingerprints: BTreeMap<String, FingerprintRecord>,
+    #[serde(default)]
+    pub loudness: BTreeMap<String, LoudnessRecord>,
     #[serde(default)]
     pub window: Option<WindowGeometry>,
 }

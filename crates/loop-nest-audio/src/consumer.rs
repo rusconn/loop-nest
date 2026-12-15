@@ -5,7 +5,10 @@ use std::{
 
 use rubato::{Adjustable, Resampler};
 
-use crate::{player::Shared, producer::Chunk};
+use crate::{
+    player::{MAX_GAIN, Shared},
+    producer::Chunk,
+};
 
 const HISTORY_FRAMES: usize = 8192;
 /// Max source frames of priming input used when the resampler
@@ -182,7 +185,7 @@ impl Consumer {
             active_generation: None,
             generation_started: false,
             playhead_f: 0.0,
-            gain_bits: (gain.clamp(0.0, 1.0) as f32).to_bits(),
+            gain_bits: (gain.clamp(0.0, MAX_GAIN) as f32).to_bits(),
             history: VecDeque::new(),
             fade_tail: Vec::new(),
             fade_tail_done: 0,

@@ -22,6 +22,11 @@ use crate::{
     producer::{Chunk, Producer},
 };
 
+/// The largest output gain the facade accepts. Above 1 because
+/// loudness normalization can boost quiet tracks (its peak cap
+/// keeps the result below full scale).
+pub(crate) const MAX_GAIN: f64 = 16.0;
+
 pub(crate) struct Shared {
     pub(crate) queue: Mutex<VecDeque<Chunk>>,
     pub(crate) queued_frames: AtomicUsize,
@@ -63,7 +68,7 @@ impl Shared {
             playhead: AtomicU64::new(0),
             playing: AtomicBool::new(true),
             ended: AtomicBool::new(false),
-            gain_bits: AtomicU32::new((gain.clamp(0.0, 1.0) as f32).to_bits()),
+            gain_bits: AtomicU32::new((gain.clamp(0.0, MAX_GAIN) as f32).to_bits()),
             transport_bits: AtomicU32::new(1.0f32.to_bits()),
             rate_bits: AtomicU64::new(rate.to_bits()),
             spare: Mutex::new(None),
@@ -215,11 +220,13 @@ impl Player {
         })
     }
 
-    /// Set the output gain (0.0–1.0); the consumer ramps to it.
+    /// Set the output gain; the consumer ramps to it. Gains above
+    /// 1 are accepted for loudness normalization boosts.
     pub fn set_volume(&self, gain: f64) {
-        self.shared
-            .gain_bits
-            .store((gain.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
+        self.shared.gain_bits.store(
+            (gain.clamp(0.0, MAX_GAIN) as f32).to_bits(),
+            Ordering::Relaxed,
+        );
     }
 
     pub fn play(&self) {
@@ -312,9 +319,13 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
-        // Tearing the stream down mid-waveform clicks: stop and
-        // wait (bounded) for the consumer's transport fade to
-        // reach silence before the stream is destroyed.
+        // Tearing the stream down mid-waveform clicks: stop, wait
+        // (bounded) for the consumer's transport fade to reach
+        // silence, then wait for the device queue to drain. The
+        // fade reaching silence only means a silence-ended buffer
+        // was rendered; earlier full-level buffers may still be
+        // queued in the device, and destroying the stream would
+        // cut them off mid-waveform.
         if f32::from_bits(self.shared.transport_bits.load(Ordering::Relaxed)) > 0.0 {
             self.shared.playing.store(false, Ordering::Relaxed);
             let deadline = Instant::now() + Duration::from_millis(30);
@@ -323,6 +334,7 @@ impl Drop for Player {
             {
                 thread::sleep(Duration::from_millis(1));
             }
+            thread::sleep(Duration::from_millis(100));
         }
         let _ = self.cmd_tx.send(Command::Shutdown);
         if let Some(worker) = self.worker.take() {
