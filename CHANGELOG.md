@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Added
 
 - Automatic loudness normalization: tracks are measured on first play and leveled to a common loudness, so soundtracks from different games play at a consistent volume
