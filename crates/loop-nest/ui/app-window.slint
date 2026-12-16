@@ -102,7 +102,7 @@ export component AppWindow inherits Window {
     // persist through the stepped callbacks: a key repeat burst
     // settles into one debounced save instead of one per event.
     function step-volume(delta: float) {
-        let v = clamp(root.volume + delta, 0, 100);
+        let v = clamp(root.volume + delta, 50, 150);
         root.adjusting = true;
         root.volume = v;
         root.volume-changed(v);

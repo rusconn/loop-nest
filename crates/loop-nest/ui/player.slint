@@ -119,6 +119,8 @@ export component PlayerPill inherits Rectangle {
 
             vol-popup := SliderPopup {
                 has-track: root.has-track;
+                minimum: 50;
+                maximum: 150;
                 step: 5;
                 value <=> root.volume;
                 value-text: "\{round(root.volume)}";

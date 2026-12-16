@@ -1,10 +1,11 @@
-/// Playback volume in percent: `0..=100`.
+/// Playback volume in percent: `50..=150`, default 100. The
+/// range matches pitch; silence is the mute's job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume(u8);
 
 impl Volume {
-    const MIN: u8 = 0;
-    const MAX: u8 = 100;
+    const MIN: u8 = 50;
+    const MAX: u8 = 150;
     const DEFAULT: Self = Self(100);
 
     /// Creates a value from a raw number (as read from storage),
@@ -46,11 +47,11 @@ mod tests {
 
     #[test]
     fn clamps_into_range() {
-        assert_eq!(Volume::new(40).get(), 40);
-        assert_eq!(Volume::new(250).get(), 100);
+        assert_eq!(Volume::new(40).get(), 50);
+        assert_eq!(Volume::new(250).get(), 150);
         assert_eq!(Volume::default().get(), 100);
-        assert!((Volume::new(40).as_rate() - 0.16).abs() < f64::EPSILON);
-        assert!((Volume::new(0).as_rate() - 0.0).abs() < f64::EPSILON);
+        assert!((Volume::new(50).as_rate() - 0.25).abs() < f64::EPSILON);
+        assert!((Volume::new(150).as_rate() - 2.25).abs() < f64::EPSILON);
         assert!((Volume::new(100).as_rate() - 1.0).abs() < f64::EPSILON);
     }
 }

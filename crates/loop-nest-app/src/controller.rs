@@ -876,12 +876,12 @@ mod tests {
         let state = StateStore::load(dir.path().join("state.json"));
         let mut controller = controller(tracks, state);
         controller.current = Some(0);
-        let notice = controller.set_volume(Volume::new(30));
+        let notice = controller.set_volume(Volume::new(60));
         assert!(notice.is_none());
-        assert_eq!(controller.current_settings().volume.get(), 30);
+        assert_eq!(controller.current_settings().volume.get(), 60);
         let (reloaded, _) = TracksStore::load(tracks_path);
         let saved = reloaded.get("0123456789abcdef").unwrap();
-        assert_eq!(saved.volume.get(), 30);
+        assert_eq!(saved.volume.get(), 60);
         assert_eq!(saved.pitch.get(), 100);
     }
 
@@ -898,11 +898,11 @@ mod tests {
         let target = controller.save_target().unwrap();
         // The selection moves on before the debounced save fires.
         controller.current = Some(1);
-        let notice = controller.set_volume_for(&target, Volume::new(30));
+        let notice = controller.set_volume_for(&target, Volume::new(60));
         assert!(notice.is_none());
         let (reloaded, _) = TracksStore::load(tracks_path);
         let saved = reloaded.get("0123456789abcdef").unwrap();
-        assert_eq!(saved.volume.get(), 30);
+        assert_eq!(saved.volume.get(), 60);
         assert!(reloaded.get("fedcba9876543210").is_none());
     }
 
@@ -916,10 +916,10 @@ mod tests {
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
         controller.set_pitch(Pitch::new(125));
-        controller.set_volume_for(&target, Volume::new(30));
+        controller.set_volume_for(&target, Volume::new(60));
         let (reloaded, _) = TracksStore::load(tracks_path);
         let saved = reloaded.get("0123456789abcdef").unwrap();
-        assert_eq!(saved.volume.get(), 30);
+        assert_eq!(saved.volume.get(), 60);
         assert_eq!(saved.pitch.get(), 125);
     }
 
@@ -932,14 +932,14 @@ mod tests {
         let mut controller = controller(tracks, state);
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
-        controller.defer_volume(target, Volume::new(30));
-        assert_eq!(controller.current_settings().volume.get(), 30);
+        controller.defer_volume(target, Volume::new(60));
+        assert_eq!(controller.current_settings().volume.get(), 60);
         let (stored, _) = TracksStore::load(tracks_path.clone());
         assert!(stored.get("0123456789abcdef").is_none());
         controller.commit_volume();
         let (stored, _) = TracksStore::load(tracks_path);
         let saved = stored.get("0123456789abcdef").unwrap();
-        assert_eq!(saved.volume.get(), 30);
+        assert_eq!(saved.volume.get(), 60);
     }
 
     #[test]
@@ -953,22 +953,22 @@ mod tests {
         controller.visible = vec![0, 1];
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
-        controller.defer_volume(target, Volume::new(30));
+        controller.defer_volume(target, Volume::new(60));
         controller.current = Some(1);
         // The first track's deferred value does not leak into
         // the second track's settings in effect.
         assert_eq!(controller.current_settings().volume.get(), 100);
         let target = controller.save_target().unwrap();
-        controller.defer_volume(target, Volume::new(40));
-        assert_eq!(controller.current_settings().volume.get(), 40);
+        controller.defer_volume(target, Volume::new(65));
+        assert_eq!(controller.current_settings().volume.get(), 65);
         let (stored, _) = TracksStore::load(tracks_path.clone());
         let first = stored.get("0123456789abcdef").unwrap();
-        assert_eq!(first.volume.get(), 30);
+        assert_eq!(first.volume.get(), 60);
         assert!(stored.get("fedcba9876543210").is_none());
         controller.commit_volume();
         let (stored, _) = TracksStore::load(tracks_path);
         let second = stored.get("fedcba9876543210").unwrap();
-        assert_eq!(second.volume.get(), 40);
+        assert_eq!(second.volume.get(), 65);
     }
 
     #[test]
@@ -980,7 +980,7 @@ mod tests {
         let mut controller = controller(tracks, state);
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
-        controller.defer_volume(target, Volume::new(30));
+        controller.defer_volume(target, Volume::new(60));
         controller.set_volume(Volume::new(70));
         // Nothing is left to commit: the drag's value stands.
         controller.commit_volume();
@@ -1009,7 +1009,7 @@ mod tests {
             "0123456789abcdef".to_owned(),
             TrackEntry {
                 settings: TrackSettings {
-                    volume: Volume::new(10),
+                    volume: Volume::new(55),
                     pitch: Pitch::new(80),
                 },
                 name: None,
@@ -1019,7 +1019,7 @@ mod tests {
         let state = StateStore::load(dir.path().join("state.json"));
         let controller = controller(tracks, state);
         let settings = controller.settings_for(&track("0123456789abcdef"));
-        assert_eq!(settings.volume.get(), 10);
+        assert_eq!(settings.volume.get(), 55);
         assert_eq!(settings.pitch.get(), 80);
     }
 }

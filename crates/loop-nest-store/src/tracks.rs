@@ -257,14 +257,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tracks.json");
         let (mut store, _) = TracksStore::load(path.clone());
-        store.set(KEY.into(), entry(40));
+        store.set(KEY.into(), entry(60));
         assert_eq!(store.save(), None);
 
         let (loaded, notice) = TracksStore::load(path);
         assert_eq!(notice, None);
         assert_eq!(loaded.len(), 1);
         let settings = loaded.get(KEY).expect("entry survives the round trip");
-        assert_eq!(settings.volume.get(), 40);
+        assert_eq!(settings.volume.get(), 60);
         assert_eq!(settings.pitch.get(), 100);
     }
 
@@ -308,7 +308,7 @@ mod tests {
         fs::write(
             &path,
             r#"{"version": 1, "tracks": {
-                "0123456789abcdef": {"volume": 30, "tempo": 120},
+                "0123456789abcdef": {"volume": 60, "tempo": 120},
                 "not-a-fingerprint": {"volume": 90, "tempo": 100},
                 "fedcba9876543210": {"volume": "loud", "tempo": 100},
                 "aaaaaaaaaaaaaaaa": {"volume": 750, "tempo": 100}
@@ -318,7 +318,7 @@ mod tests {
         let (store, notice) = TracksStore::load(path);
         assert_eq!(notice, None);
         assert_eq!(store.len(), 2, "only the well-formed entries load");
-        assert_eq!(store.get("0123456789abcdef").unwrap().volume.get(), 30);
+        assert_eq!(store.get("0123456789abcdef").unwrap().volume.get(), 60);
         assert_eq!(
             store.get("0123456789abcdef").unwrap().pitch.get(),
             120,
@@ -326,7 +326,7 @@ mod tests {
         );
         assert_eq!(
             store.get("aaaaaaaaaaaaaaaa").unwrap().volume.get(),
-            100,
+            150,
             "out-of-range values are clamped, not dropped"
         );
     }
@@ -338,7 +338,7 @@ mod tests {
         fs::write(
             &path,
             r#"{"version": 1, "tracks": {
-                "0123456789abcdef": {"volume": 30, "tempo": 120}
+                "0123456789abcdef": {"volume": 60, "tempo": 120}
             }}"#,
         )
         .unwrap();
@@ -361,7 +361,7 @@ mod tests {
 
         let (reloaded, notice) = TracksStore::load(path);
         assert_eq!(notice, None);
-        assert_eq!(reloaded.get(KEY).unwrap().volume.get(), 30);
+        assert_eq!(reloaded.get(KEY).unwrap().volume.get(), 60);
         assert_eq!(reloaded.get(KEY).unwrap().pitch.get(), 120);
     }
 }

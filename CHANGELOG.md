@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Volume now ranges from 50 to 150 (default 100), so a track that still sounds quiet after loudness normalization can be raised; silence is the mute's job
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
