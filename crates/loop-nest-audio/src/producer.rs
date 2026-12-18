@@ -67,8 +67,17 @@ impl Producer {
             .map(|(start, end)| (start, end.map(|e| e.min(total))));
     }
 
+    /// Channels of the chunks this producer emits. Mono files
+    /// are duplicated to stereo: output devices rarely offer a
+    /// one-channel configuration.
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        output_channels(self.feeder.channels())
+    }
+
     pub fn seek(&mut self, target: u64, generation: u64) {
-        self.prime = self.feeder.seek_to(target);
+        let prime = self.feeder.seek_to(target);
+        self.prime = self.expand(prime);
         self.past_region_end = matches!(self.region, Some((_, Some(end)))
             if target >= end && end < self.feeder.total_frames());
         self.generation = generation;
@@ -138,9 +147,51 @@ impl Producer {
         Some(Chunk {
             generation: self.generation,
             start_frame,
-            samples,
+            samples: self.expand(samples),
             prime: std::mem::take(&mut self.prime),
             last: false,
         })
+    }
+
+    fn expand(&self, samples: Vec<f32>) -> Vec<f32> {
+        if self.feeder.channels() == 1 {
+            samples
+                .iter()
+                .flat_map(|&sample| [sample, sample])
+                .collect()
+        } else {
+            samples
+        }
+    }
+}
+
+/// Channels emitted for a file with `channels` channels: mono
+/// becomes stereo, everything else passes through.
+#[must_use]
+pub fn output_channels(channels: usize) -> usize {
+    if channels == 1 { 2 } else { channels }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::probe;
+
+    #[test]
+    fn mono_chunks_are_duplicated_to_stereo() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mono.ogg");
+        let (params, track_id, _info) = probe::probe_track(&path).unwrap();
+        let feeder = Feeder::open(&path, &params, track_id).unwrap();
+        assert_eq!(feeder.channels(), 1);
+        let mut producer = Producer::new(feeder);
+        assert_eq!(producer.channels(), 2);
+        let chunk = producer.next_chunk().unwrap();
+        assert_ne!(chunk.samples.len(), 0);
+        assert_eq!(chunk.samples.len() % 2, 0);
+        for pair in chunk.samples.as_chunks::<2>().0 {
+            assert_eq!(pair[0], pair[1]);
+        }
     }
 }

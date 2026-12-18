@@ -19,7 +19,7 @@ use crate::{
     consumer::{Consumer, build_resampler},
     feeder::Feeder,
     probe,
-    producer::{Chunk, Producer},
+    producer::{Chunk, Producer, output_channels},
 };
 
 /// The largest output gain the facade accepts. Above 1 because
@@ -129,7 +129,7 @@ impl Player {
         let feeder = Feeder::open(path, &params, track_id)?;
         let total_frames = feeder.total_frames();
         let sample_rate = feeder.sample_rate();
-        let channels = feeder.channels();
+        let channels = output_channels(feeder.channels());
         if sample_rate == 0 {
             return Err(Error::Format("unknown sample rate".into()));
         }
@@ -360,7 +360,7 @@ impl HeadlessPlayer {
     pub fn new(feeder: Feeder, device_rate: u32, rate: f64) -> Self {
         let file_rate = feeder.sample_rate();
         let total_frames = feeder.total_frames();
-        let channels = feeder.channels();
+        let channels = output_channels(feeder.channels());
         let shared = Arc::new(Shared::new(1.0, rate));
         let consumer = Consumer::new(
             shared.clone(),
@@ -429,7 +429,7 @@ impl HeadlessPlayer {
     ///
     /// Panics if the internal queue lock is poisoned.
     pub fn render(&mut self, out: &mut [f32]) {
-        let channels = self.producer.feeder().channels().max(1);
+        let channels = self.producer.channels().max(1);
         let capacity = (self.producer.feeder().sample_rate() as usize) * 4;
         while self.shared.queued_frames.load(Ordering::Relaxed) < capacity {
             match self.producer.next_chunk() {
@@ -469,7 +469,7 @@ fn handle_command(
             // block this generation's chunks until playback
             // resumes. Whoever removes a chunk subtracts its
             // frames, keeping the accounting exact.
-            let channels = producer.feeder().channels().max(1);
+            let channels = producer.channels().max(1);
             let drained = {
                 let mut queue = shared.queue.lock().expect("queue lock");
                 let mut frames = 0usize;
@@ -496,7 +496,7 @@ fn build_spare(producer: &Producer, shared: &Shared, device_rate: u32, generatio
     let feeder = producer.feeder();
     let step = f64::from(feeder.sample_rate()) * shared.rate() / f64::from(device_rate);
     let ratio = 1.0 / step;
-    let resampler = build_resampler(ratio, feeder.channels());
+    let resampler = build_resampler(ratio, producer.channels());
     let mut spare = shared.spare.lock().expect("spare lock");
     *spare = Some((generation, ratio.to_bits(), resampler));
 }
@@ -530,7 +530,7 @@ fn worker_loop(
         if shared.queued_frames.load(Ordering::Relaxed) < capacity_frames {
             match producer.next_chunk() {
                 Some(chunk) => {
-                    let frames = chunk.samples.len() / producer.feeder().channels().max(1);
+                    let frames = chunk.samples.len() / producer.channels().max(1);
                     shared.queued_frames.fetch_add(frames, Ordering::Relaxed);
                     shared.queue.lock().expect("queue lock").push_back(chunk);
                 }
