@@ -64,31 +64,32 @@ export component TrackList inherits Rectangle {
 
     // Overlay scrollbar: no buttons, and it fades out
     // once scrolling stops (the standard widgets offer
-    // neither). The thumb can be dragged while visible.
+    // neither). Hovering the right edge brings it back: the
+    // hit area is wider than the thumb and always enabled,
+    // so the hover can register while faded out.
     if flick.content-height > flick.height: bar := Rectangle {
-        x: parent.width - self.width - 2px;
+        x: parent.width - self.width;
         y: 4px;
-        width: 6px;
+        width: 10px;
         height: parent.height - 8px;
-        opacity: root.scroll-active || bar-touch.has-hover ? 1 : 0;
-        animate opacity { duration: 250ms; }
 
         property <length> max-offset: flick.content-height - flick.height;
         property <length> thumb-h: max(24px, self.height * (flick.height / flick.content-height));
         property <float> frac: self.max-offset > 0px ? clamp(-flick.content-y / self.max-offset, 0, 1) : 0;
 
         Rectangle {
-            width: 100%;
+            x: parent.width - self.width - 2px;
+            width: 6px;
             height: bar.thumb-h;
             y: (parent.height - self.height) * bar.frac;
             border-radius: 3px;
             background: Palette.foreground;
-            opacity: 0.45;
+            opacity: root.scroll-active || bar-touch.has-hover ? 0.45 : 0;
+            animate opacity { duration: 250ms; }
         }
 
         bar-touch := TouchArea {
             mouse-cursor: pointer;
-            enabled: root.scroll-active || self.has-hover;
 
             property <length> drag-start-y: 0;
             property <length> drag-start-offset: 0;
