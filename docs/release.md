@@ -1,7 +1,7 @@
 # リリース手順
 
 1. [Cargo.toml](../Cargo.toml) のバージョンを上げる
-2. `cargo build` で Cargo.lock の更新をする
+2. `mise run check` で Cargo.lock の更新と最終確認をする
 3. [CHANGELOG.md](../CHANGELOG.md) の Unreleased と内容の間にバージョンの見出しを入れる(例: `## [0.4.1] - 2026-12-11`)
 4. `mise run about` を実行して [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) を更新する
 5. `git add .`
