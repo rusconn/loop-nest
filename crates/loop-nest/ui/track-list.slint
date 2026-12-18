@@ -41,6 +41,7 @@ export component TrackList inherits Rectangle {
                         text: track.title;
                         color: track.index == root.current-index ? Palette.accent : Palette.foreground;
                         horizontal-stretch: 1;
+                        height: 100%;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -48,6 +49,7 @@ export component TrackList inherits Rectangle {
                     Text {
                         text: track.duration;
                         color: Palette.foreground-dim;
+                        height: 100%;
                         vertical-alignment: center;
                     }
                 }

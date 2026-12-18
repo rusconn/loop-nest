@@ -89,18 +89,21 @@ export component PlayerPill inherits Rectangle {
             Text {
                 text: root.fmt-time(root.position);
                 color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
+                height: 100%;
                 vertical-alignment: center;
             }
 
             Text {
                 text: "/";
                 color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
+                height: 100%;
                 vertical-alignment: center;
             }
 
             Text {
                 text: root.fmt-time(root.duration);
                 color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
+                height: 100%;
                 vertical-alignment: center;
             }
         }
