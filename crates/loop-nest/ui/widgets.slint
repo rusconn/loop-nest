@@ -81,10 +81,13 @@ export component SeekBar inherits Rectangle {
     property <length> track-inset: 6px;
     property <length> track-w: max(root.width - 12px, 0px);
     property <float> fraction: root.maximum > 0 ? clamp(root.value / root.maximum, 0, 1) : 0;
+    // Loop tags can point past the track end; clamp the colored region to the bar.
+    property <float> loop-start-fraction: root.maximum > 0 ? clamp(root.loop-start / root.maximum, 0, 1) : 0;
+    property <float> loop-end-fraction: root.maximum > 0 ? clamp(root.loop-end / root.maximum, 0, 1) : 0;
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
-        x: root.track-inset + root.track-w * (root.loop-start / root.maximum);
-        width: root.track-w * ((root.loop-end - root.loop-start) / root.maximum);
+        x: root.track-inset + root.track-w * root.loop-start-fraction;
+        width: root.track-w * (root.loop-end-fraction - root.loop-start-fraction);
         y: (root.height - self.height) / 2;
         height: 10px;
         border-radius: self.height / 2;
@@ -102,8 +105,8 @@ export component SeekBar inherits Rectangle {
     }
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
-        x: root.track-inset + root.track-w * (root.loop-start / root.maximum);
-        width: root.track-w * ((root.loop-end - root.loop-start) / root.maximum);
+        x: root.track-inset + root.track-w * root.loop-start-fraction;
+        width: root.track-w * (root.loop-end-fraction - root.loop-start-fraction);
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;

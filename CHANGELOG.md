@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The seek bar's loop region no longer extends past the bar when the loop tags point beyond the track end
 - Mono tracks now play (duplicated to stereo) instead of failing to open the output
 
 ## [0.6.0] - 2026-12-16
