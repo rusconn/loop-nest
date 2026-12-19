@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Added
 
 - Loop tags in FLAC files (LOOPSTART / LOOPLENGTH / LOOPEND) and loop points in WAV files (the smpl chunk) are now honored, like Ogg Vorbis
