@@ -11,7 +11,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Automatic loudness normalization** — each track's loudness is measured (BS.1770) and playback is leveled to a common target, so soundtracks from different games play at a consistent volume.
 - **Volume and pitch adjustment** — from 50% to 150%, applied live while playing, with no click, gap, or stutter.
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
-- **Library search** — filter by title, artist, album, or file name, for libraries that hold many games' soundtracks at once.
+- **Library search** — filter by title, artist, album, file name, or folder name, for libraries that hold many games' soundtracks at once.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **Lightweight** — a native app in a single ~15 MB binary, using roughly ~25 MB of memory while playing.
 

@@ -1,6 +1,8 @@
 //! Library search: a query is split into terms on whitespace,
 //! and a track matches when every term appears in at least one of
-//! its title, artist, album or file name. Both sides are
+//! its title, artist, album, file name, or the names of the two
+//! folders above it (so a folder used as a playlist can be
+//! searched by name, without the whole path matching). Both sides are
 //! normalized the same way (see `normalize`), so the match is
 //! insensitive to case, ASCII width and the kana script.
 
@@ -42,6 +44,12 @@ fn matches(track: &Track, terms: &[String]) -> bool {
     if terms.is_empty() {
         return true;
     }
+    let parent = track.path.parent();
+    let grandparent = parent.and_then(std::path::Path::parent);
+    let folder_name = |path: Option<&std::path::Path>| {
+        path.and_then(std::path::Path::file_name)
+            .map_or_default(|name| name.to_string_lossy().into_owned())
+    };
     let fields = [
         track.metadata.title.clone().unwrap_or_default(),
         track.metadata.artist.clone().unwrap_or_default(),
@@ -50,6 +58,8 @@ fn matches(track: &Track, terms: &[String]) -> bool {
             .path
             .file_name()
             .map_or_default(|name| name.to_string_lossy().into_owned()),
+        folder_name(parent),
+        folder_name(grandparent),
     ];
     let fields: Vec<String> = fields.iter().map(|field| normalize(field)).collect();
     terms
@@ -381,6 +391,23 @@ mod tests {
         // No hit, and the empty query matches all.
         assert_eq!(filter_indices(&tracks, "zelda"), Vec::<usize>::new());
         assert_eq!(filter_indices(&tracks, ""), [0, 1, 2]);
+    }
+
+    #[test]
+    fn folder_names_are_searchable_two_levels_up() {
+        let mut village = track("Village", "", "", "00_village.ogg");
+        village.path = PathBuf::from("/Users/Shared/musics/alchemist/00_village.ogg");
+        let mut boss = track("Boss", "", "", "boss.ogg");
+        boss.path = PathBuf::from("/Users/Shared/musics/alm/boss.ogg");
+        let tracks = vec![village, boss];
+        // The playlist folder, and folder + title together.
+        assert_eq!(filter_indices(&tracks, "alchemist"), [0]);
+        assert_eq!(filter_indices(&tracks, "alm boss"), [1]);
+        // The folder above the playlist folder also matches...
+        assert_eq!(filter_indices(&tracks, "musics"), [0, 1]);
+        // ...but nothing higher up the path does.
+        assert_eq!(filter_indices(&tracks, "shared"), Vec::<usize>::new());
+        assert_eq!(filter_indices(&tracks, "users"), Vec::<usize>::new());
     }
 
     #[test]

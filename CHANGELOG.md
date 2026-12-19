@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Library search now also matches the names of the two folders above each track, so a folder used as a playlist can be searched by name
+
 ## [0.8.0] - 2026-12-19
 
 ### Added
