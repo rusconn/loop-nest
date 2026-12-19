@@ -660,11 +660,11 @@ fn wire_openers(
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+            let Some(folders) = rfd::FileDialog::new().pick_folders() else {
                 return;
             };
             apply_open(&window, &controller, &model, |controller| {
-                controller.open_folder(&folder);
+                controller.open_paths(&folders);
             });
         }
     });

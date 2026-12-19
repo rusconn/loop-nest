@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Registering tracks no longer blocks the UI: the list fills in as tracks finish loading, at startup and when opening folders or files
+- The folder button now accepts multiple folders at once
 - Dropping a folder and files together now registers all of them in drop order, instead of the folder wiping out files dropped before it
 
 ## [0.6.1] - 2026-12-18
