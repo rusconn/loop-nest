@@ -64,3 +64,7 @@ run = "cargo about generate about.hbs -o THIRD-PARTY-NOTICES.md"
 [tasks.bundle]
 description = "Build the release binary and assemble LoopNest.app"
 run = "bash scripts/make-bundle.sh"
+
+[tasks.prepare-release]
+description = "Prepare a release (bump, changelog, checks, commit, tag; push stays manual): mise run prepare-release -- <version>"
+run = "bash scripts/prepare-release.sh"
