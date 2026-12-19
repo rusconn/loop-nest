@@ -3,13 +3,12 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
     path::PathBuf,
     rc::Rc,
     time::Duration,
 };
 
-use slint::{ModelRc, Timer, TimerMode, VecModel, Weak};
+use slint::{Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use loop_nest_app::{Controller, cocoa_key_edit};
 use loop_nest_core::{Pitch, Track, Volume};
@@ -83,6 +82,22 @@ fn track_rows(controller: &Controller) -> Vec<TrackRow> {
         .collect()
 }
 
+/// Bring the list model in line with the controller without
+/// throwing the scroll position back to the top: registration
+/// only appends (and the filter is monotone), so new rows go
+/// on the tail and an unchanged row count means nothing to do.
+/// Only a shrinking list (a replacement clearing it, a query
+/// change) replaces the model wholesale.
+fn sync_model(model: &Rc<VecModel<TrackRow>>, controller: &Controller) {
+    let rows = track_rows(controller);
+    let shown = model.row_count();
+    if rows.len() > shown {
+        model.extend(rows.into_iter().skip(shown));
+    } else if rows.len() < shown {
+        model.set_vec(rows);
+    }
+}
+
 /// Transient notices (the snackbar above the player): a new
 /// message replaces the visible one and restarts its timer.
 struct Notifier {
@@ -114,45 +129,31 @@ impl Notifier {
     }
 }
 
-fn skipped_snapshot(controller: &Controller) -> HashSet<PathBuf> {
-    controller.skipped().iter().cloned().collect()
-}
-
-/// Reports the files an open action just failed to load, if any.
-/// Added-track counts are not reported: the list itself shows
-/// them. (File names and reasons are future work.)
-fn show_new_skipped(
-    window: &AppWindow,
-    controller: &Controller,
-    notifier: &Rc<Notifier>,
-    before: &HashSet<PathBuf>,
-) {
-    let count = controller
-        .skipped()
-        .iter()
-        .filter(|path| !before.contains(*path))
-        .count();
+/// Reports the files a finished registration could not load,
+/// if any. Added-track counts are not reported: the list
+/// itself shows them. (File names and reasons are future
+/// work.)
+fn show_skipped(window: &AppWindow, notifier: &Rc<Notifier>, count: usize) {
     if count > 0 {
         let noun = if count == 1 { "file" } else { "files" };
         notifier.show(window, &format!("{count} {noun} could not be loaded"));
     }
 }
 
-/// Run a library-changing action, then refresh the track list,
-/// report any files that failed to load, and resync the
-/// transport readouts.
+/// Start a library-changing action, then refresh the track
+/// list and resync the transport readouts. Registration
+/// itself runs in the background; the sync tick streams the
+/// finished tracks in and reports the skipped count when the
+/// job completes.
 fn apply_open(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
-    notifier: &Rc<Notifier>,
     action: impl FnOnce(&mut Controller),
 ) {
-    let before = skipped_snapshot(&controller.borrow());
     action(&mut controller.borrow_mut());
     let controller = controller.borrow();
-    model.set_vec(track_rows(&controller));
-    show_new_skipped(window, &controller, notifier, &before);
+    sync_model(model, &controller);
     sync_transport(window, &controller);
 }
 
@@ -194,6 +195,7 @@ struct SyncTick {
     timer: Timer,
     window: Weak<AppWindow>,
     controller: Rc<RefCell<Controller>>,
+    model: Rc<VecModel<TrackRow>>,
     media: Rc<media::Media>,
     notifier: Rc<Notifier>,
 }
@@ -207,6 +209,13 @@ impl SyncTick {
             let mut controller = self.controller.borrow_mut();
             if let Some(error) = controller.poll_pending_measurements() {
                 self.notifier.show(&window, &error.to_string());
+            }
+            let (changed, skipped) = controller.poll_scan();
+            if changed {
+                sync_model(&self.model, &controller);
+            }
+            if let Some(skipped) = skipped {
+                show_skipped(&window, &self.notifier, skipped);
             }
             sync_transport(&window, &controller);
             controller.set_window_geometry(geometry::current_window_geometry(&window));
@@ -229,6 +238,11 @@ impl SyncTick {
 /// that moved away.
 fn next_sync_delay(controller: &Controller) -> Duration {
     const BAR_CADENCE: Duration = Duration::from_millis(333);
+    if controller.is_scanning() {
+        // Finished tracks join the list in batches; 50ms keeps
+        // the growth smooth without redrawing per track.
+        return Duration::from_millis(50);
+    }
     if controller.has_pending_measurement() {
         // A selected track starts as soon as its loudness
         // measurement lands; poll closely until then.
@@ -641,7 +655,6 @@ fn wire_openers(
     window.on_open_folder({
         let controller = controller.clone();
         let model = model.clone();
-        let notifier = notifier.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -650,7 +663,7 @@ fn wire_openers(
             let Some(folder) = rfd::FileDialog::new().pick_folder() else {
                 return;
             };
-            apply_open(&window, &controller, &model, &notifier, |controller| {
+            apply_open(&window, &controller, &model, |controller| {
                 controller.open_folder(&folder);
             });
         }
@@ -659,7 +672,6 @@ fn wire_openers(
     window.on_add_files({
         let controller = controller.clone();
         let model = model.clone();
-        let notifier = notifier.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -671,7 +683,7 @@ fn wire_openers(
             else {
                 return;
             };
-            apply_open(&window, &controller, &model, &notifier, |controller| {
+            apply_open(&window, &controller, &model, |controller| {
                 controller.open_paths(&files);
             });
         }
@@ -697,7 +709,6 @@ fn wire_drop(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
-    notifier: &Rc<Notifier>,
     restorer: &geometry::PositionRestorer,
 ) {
     use slint::winit_030::{
@@ -718,7 +729,6 @@ fn wire_drop(
         let pending = pending.clone();
         let timer = timer.clone();
         let modifiers = modifiers.clone();
-        let notifier = notifier.clone();
         let controller = controller.clone();
         let model = model.clone();
         let restorer = restorer.clone();
@@ -784,7 +794,6 @@ fn wire_drop(
                     let pending = pending.clone();
                     let controller = controller.clone();
                     let model = model.clone();
-                    let notifier = notifier.clone();
                     let weak = weak.clone();
                     timer.start(
                         TimerMode::SingleShot,
@@ -795,7 +804,7 @@ fn wire_drop(
                             };
                             let paths = std::mem::take(&mut *pending.borrow_mut());
                             if !paths.is_empty() {
-                                apply_open(&window, &controller, &model, &notifier, |controller| {
+                                apply_open(&window, &controller, &model, |controller| {
                                     controller.open_paths(&paths);
                                 });
                             }
@@ -853,6 +862,7 @@ fn main() -> Result<(), slint::PlatformError> {
         timer: Timer::default(),
         window: window.as_weak(),
         controller: controller.clone(),
+        model: model.clone(),
         media,
         notifier: notifier.clone(),
     });
@@ -865,7 +875,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     wire_search(&window, &controller, &model, &notifier);
 
-    wire_drop(&window, &controller, &model, &notifier, &restorer);
+    wire_drop(&window, &controller, &model, &restorer);
 
     tick.run();
 

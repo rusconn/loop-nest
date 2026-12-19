@@ -2,6 +2,7 @@
 //! current playback, driven by the GUI.
 
 use std::{
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, TryRecvError, channel},
     thread,
@@ -15,7 +16,7 @@ use loop_nest_store::{
 };
 
 use crate::{
-    library::{load_tracks, scan_library},
+    library::{ScanEvent, expand_paths, scan_files},
     search,
 };
 
@@ -40,6 +41,22 @@ impl SaveTarget {
 /// track selected before its loudness was cached. Playback of the
 /// selected track starts when the measurement lands, unless the
 /// selection moved on or playback was paused meanwhile.
+/// A library registration running on a background thread.
+/// Finished tracks stream in and join the library at once;
+/// the persisted library is rewritten only when the job
+/// completes, so quitting midway keeps the previous one.
+/// A replacing registration drops the running one (the thread
+/// notices its receiver is gone and stops) and any queued
+/// additions; an appending registration queues behind the
+/// running one instead, so it cannot truncate a restore or a
+/// replacement already in flight.
+struct PendingScan {
+    receiver: Receiver<ScanEvent>,
+    /// Files that failed to load in this job, reported when it
+    /// completes.
+    skipped: usize,
+}
+
 struct PendingMeasurement {
     track: Track,
     index: usize,
@@ -60,6 +77,9 @@ pub struct Controller {
     /// The current track's loudness normalization gain, multiplied
     /// into every volume applied to the player.
     normalization_gain: f64,
+    pending_scan: Option<PendingScan>,
+    /// Appending registrations waiting for the running one.
+    queued_scans: VecDeque<Vec<PathBuf>>,
     pending_measurements: Vec<PendingMeasurement>,
     muted: bool,
     pending_volume: Option<(SaveTarget, Volume)>,
@@ -92,6 +112,8 @@ impl Controller {
             current: None,
             player: None,
             normalization_gain: 1.0,
+            pending_scan: None,
+            queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
             pending_volume: None,
@@ -107,11 +129,7 @@ impl Controller {
                 controller.open_folder(&folder);
             }
         } else {
-            let outcome = load_tracks(&stored, &mut controller.state.state);
-            controller.library = outcome.tracks;
-            controller.skipped = outcome.skipped;
-            controller.refresh_visible();
-            controller.sync_library_state();
+            controller.start_scan(stored, true);
         }
         Some(controller)
     }
@@ -165,49 +183,104 @@ impl Controller {
         self.current
     }
 
-    /// Open dropped paths, in order: a folder replaces the
-    /// library; a file is added to the library unless it is
-    /// already registered. Nothing is selected or played.
+    /// Open dropped or picked paths as one registration job:
+    /// the paths expand in place (a folder contributes its
+    /// tracks where it stands, a file itself), duplicates keep
+    /// their first position, and nothing is selected or played.
+    /// When any path is a folder the job replaces the library:
+    /// the list clears and playback stops at once, and the
+    /// finished tracks stream in. Files alone append to the
+    /// library, skipping ones already registered.
     pub fn open_paths(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            if path.is_dir() {
-                self.scan(path);
-                continue;
-            }
-            let Ok(canonical) = path.canonicalize() else {
-                self.skipped.push(path.clone());
-                continue;
-            };
-            if self.library.iter().any(|track| track.path == canonical) {
-                continue;
-            }
-            let outcome = load_tracks(std::slice::from_ref(&canonical), &mut self.state.state);
-            if outcome.tracks.is_empty() {
-                self.skipped.extend(outcome.skipped);
-            } else {
-                self.library.extend(outcome.tracks);
-            }
-        }
-        self.refresh_visible();
-        self.sync_library_state();
+        let replace = paths.iter().any(|path| path.is_dir());
+        self.start_scan(paths.to_vec(), replace);
     }
 
     /// Scan a folder as the library, replacing what was registered.
     pub fn open_folder(&mut self, root: &Path) {
-        self.scan(root);
-        self.sync_library_state();
+        self.start_scan(vec![root.to_path_buf()], true);
     }
 
-    fn scan(&mut self, root: &Path) {
-        let outcome = scan_library(root, &mut self.state.state);
-        self.library = outcome.tracks;
-        self.skipped = outcome.skipped;
-        self.current = None;
-        self.retire_player();
-        for pending in &mut self.pending_measurements {
-            pending.start_when_done = false;
+    fn start_scan(&mut self, paths: Vec<PathBuf>, replace: bool) {
+        if !replace && self.pending_scan.is_some() {
+            self.queued_scans.push_back(paths);
+            return;
         }
-        self.refresh_visible();
+        if replace {
+            self.queued_scans.clear();
+            self.library.clear();
+            self.skipped.clear();
+            self.current = None;
+            self.retire_player();
+            for pending in &mut self.pending_measurements {
+                pending.start_when_done = false;
+            }
+            self.refresh_visible();
+        }
+        let fingerprints = self.state.state.fingerprints.clone();
+        let (sender, receiver) = channel();
+        // Expansion (walking folders) can itself be slow on a
+        // cold disk, so it runs on the job thread too.
+        thread::spawn(move || {
+            let files = expand_paths(&paths);
+            scan_files(files, fingerprints, &sender);
+        });
+        self.pending_scan = Some(PendingScan {
+            receiver,
+            skipped: 0,
+        });
+    }
+
+    /// Whether a registration job is still streaming tracks in.
+    #[must_use]
+    pub fn is_scanning(&self) -> bool {
+        self.pending_scan.is_some() || !self.queued_scans.is_empty()
+    }
+
+    /// Take in whatever the registration job has finished.
+    /// Returns whether the library changed, and, when the job
+    /// completes, how many of its files could not be loaded.
+    pub fn poll_scan(&mut self) -> (bool, Option<usize>) {
+        let Some(scan) = &mut self.pending_scan else {
+            return (false, None);
+        };
+        let mut changed = false;
+        let mut completed = None;
+        loop {
+            match scan.receiver.try_recv() {
+                Ok(ScanEvent::Track(track, update)) => {
+                    if let Some((key, record)) = update {
+                        self.state.state.fingerprints.insert(key, record);
+                    }
+                    if !self.library.iter().any(|known| known.path == track.path) {
+                        self.library.push(track);
+                        changed = true;
+                    }
+                }
+                Ok(ScanEvent::Skipped(path)) => {
+                    scan.skipped += 1;
+                    self.skipped.push(path);
+                }
+                // Done, or the thread died without it: either
+                // way the job is over.
+                Ok(ScanEvent::Done) | Err(TryRecvError::Disconnected) => {
+                    completed = Some(scan.skipped);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if completed.is_some() {
+            self.pending_scan = None;
+            self.sync_library_state();
+            if let Some(paths) = self.queued_scans.pop_front() {
+                self.start_scan(paths, false);
+            }
+        }
+        if changed {
+            self.refresh_visible();
+        }
+        (changed, completed)
     }
 
     /// Persist the library's track paths in the state file.
@@ -386,9 +459,13 @@ impl Controller {
 
     fn pending_for_current(&mut self) -> Option<&mut PendingMeasurement> {
         let current = self.current?;
+        // The index alone is not enough: after a library
+        // replacement the same index can hold another track
+        // while an old measurement is still in flight.
+        let id = self.library.get(current)?.id.clone();
         self.pending_measurements
             .iter_mut()
-            .find(|pending| pending.index == current)
+            .find(|pending| pending.index == current && pending.track.id == id)
     }
 
     /// Resume the loaded track, or re-arm a pending start.
@@ -765,10 +842,19 @@ mod tests {
             current: None,
             player: None,
             normalization_gain: 1.0,
+            pending_scan: None,
+            queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
             pending_volume: None,
             pending_pitch: None,
+        }
+    }
+
+    fn drain_scan(controller: &mut Controller) {
+        while controller.is_scanning() {
+            controller.poll_scan();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -782,8 +868,9 @@ mod tests {
         let mut controller = controller(tracks, state);
         controller.library.clear();
 
-        // Dropped files register just themselves, all at once.
+        // Dropped files register just themselves, streaming in.
         controller.open_paths(&[dir.path().join("song.ogg"), dir.path().join("other.ogg")]);
+        drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
         assert_eq!(controller.state.state.library.len(), 2);
         assert_eq!(
@@ -794,10 +881,12 @@ mod tests {
 
         // Dropping the same files again registers nothing new.
         controller.open_paths(&[dir.path().join("song.ogg")]);
+        drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
 
         // A dropped folder replaces the library with its scan.
         controller.open_paths(&[dir.path().to_path_buf()]);
+        drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
         assert_eq!(controller.state.state.library.len(), 2);
     }

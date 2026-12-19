@@ -1,56 +1,75 @@
 //! Building track lists: scanning a folder, loading single files.
+//!
+//! Registration runs on a background thread and streams its
+//! results: each finished track (or skipped file) is sent as
+//! soon as it is known, so the list can grow while the rest
+//! still loads. The fingerprint cache travels with the job as a
+//! snapshot; updates come back with their tracks for the caller
+//! to merge.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::mpsc::Sender,
 };
 
 use loop_nest_core::{LoopRegion, Track, TrackMetadata};
-use loop_nest_store::{FingerprintRecord, State, modified_nanos};
+use loop_nest_store::{FingerprintRecord, modified_nanos};
 
-#[derive(Debug, Default)]
-pub struct ScanOutcome {
-    pub tracks: Vec<Track>,
-    /// Audio files that could not be fingerprinted or probed.
-    pub skipped: Vec<PathBuf>,
+/// One registration result, in the order the files were
+/// processed.
+pub enum ScanEvent {
+    /// A loaded track, with its fingerprint cache entry when
+    /// this load computed it (a cache hit sends None).
+    Track(Track, Option<(String, FingerprintRecord)>),
+    /// An audio file that could not be fingerprinted or probed.
+    Skipped(PathBuf),
+    /// Every file has been processed.
+    Done,
 }
 
-/// Load the given files as tracks, in the given order. Paths are
-/// canonicalized and duplicates dropped; files that fail to load
-/// land in `skipped`.
+/// Expand dropped or picked paths into the files to register,
+/// in place: a folder contributes its audio files (recursive,
+/// path-sorted) where it stands, a file contributes itself.
+/// Duplicates keep their first position.
 #[must_use]
-pub fn load_tracks(paths: &[PathBuf], state: &mut State) -> ScanOutcome {
-    let mut outcome = ScanOutcome::default();
-    let mut seen = HashSet::new();
-    for path in paths {
-        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
-        if !seen.insert(canonical.clone()) {
-            continue;
-        }
-        match scan_one(&canonical, state) {
-            Some(track) => outcome.tracks.push(track),
-            None => outcome.skipped.push(canonical),
-        }
-    }
-    outcome
-}
-
-#[must_use]
-pub fn scan_library(root: &Path, state: &mut State) -> ScanOutcome {
-    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+pub fn expand_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    collect_audio_files(&root, &mut files);
-    files.sort();
-
-    let mut outcome = ScanOutcome::default();
-    for path in files {
-        match scan_one(&path, state) {
-            Some(track) => outcome.tracks.push(track),
-            None => outcome.skipped.push(path),
+    for path in paths {
+        if path.is_dir() {
+            let root = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+            let mut found = Vec::new();
+            collect_audio_files(&root, &mut found);
+            found.sort();
+            files.extend(found);
+        } else {
+            files.push(fs::canonicalize(path).unwrap_or_else(|_| path.clone()));
         }
     }
-    outcome
+    let mut seen = HashSet::new();
+    files.retain(|path| seen.insert(path.clone()));
+    files
+}
+
+/// Load the given files as tracks, in the given order, sending
+/// each result as it lands and `Done` at the end. Stops early
+/// when the receiver is gone (the job was superseded).
+pub fn scan_files(
+    files: Vec<PathBuf>,
+    mut fingerprints: BTreeMap<String, FingerprintRecord>,
+    sender: &Sender<ScanEvent>,
+) {
+    for path in files {
+        let event = match scan_one(&path, &mut fingerprints) {
+            Some((track, update)) => ScanEvent::Track(track, update),
+            None => ScanEvent::Skipped(path),
+        };
+        if sender.send(event).is_err() {
+            return;
+        }
+    }
+    let _ = sender.send(ScanEvent::Done);
 }
 
 fn collect_audio_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -76,56 +95,62 @@ fn collect_audio_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn scan_one(path: &Path, state: &mut State) -> Option<Track> {
-    let fingerprint = fingerprint_for(path, state)?;
+fn scan_one(
+    path: &Path,
+    fingerprints: &mut BTreeMap<String, FingerprintRecord>,
+) -> Option<(Track, Option<(String, FingerprintRecord)>)> {
+    let (fingerprint, update) = fingerprint_for(path, fingerprints)?;
     let info = loop_nest_audio::probe_file(path).ok()?;
-    Some(Track {
-        path: path.to_path_buf(),
-        id: fingerprint,
-        metadata: TrackMetadata {
-            title: info.title,
-            artist: info.artist,
-            album: info.album,
+    Some((
+        Track {
+            path: path.to_path_buf(),
+            id: fingerprint,
+            metadata: TrackMetadata {
+                title: info.title,
+                artist: info.artist,
+                album: info.album,
+            },
+            samples: info.duration_frames.unwrap_or(0),
+            sample_rate: info.sample_rate,
+            channels: u8::try_from(info.channels).unwrap_or(u8::MAX),
+            loop_region: info
+                .loop_start
+                .zip(info.loop_end)
+                .and_then(|(start, end)| LoopRegion::new(start, end)),
         },
-        samples: info.duration_frames.unwrap_or(0),
-        sample_rate: info.sample_rate,
-        channels: u8::try_from(info.channels).unwrap_or(u8::MAX),
-        loop_region: info
-            .loop_start
-            .zip(info.loop_end)
-            .and_then(|(start, end)| LoopRegion::new(start, end)),
-    })
+        update,
+    ))
 }
 
-fn fingerprint_for(path: &Path, state: &mut State) -> Option<String> {
+fn fingerprint_for(
+    path: &Path,
+    fingerprints: &mut BTreeMap<String, FingerprintRecord>,
+) -> Option<(String, Option<(String, FingerprintRecord)>)> {
     let metadata = fs::metadata(path).ok()?;
     let size = metadata.len();
     let modified = modified_nanos(&metadata);
     let key = path.to_string_lossy().into_owned();
-    if let Some(record) = state.fingerprints.get(&key)
+    if let Some(record) = fingerprints.get(&key)
         && record.size == size
         && record.modified_nanos == modified
     {
-        return Some(record.fingerprint.clone());
+        return Some((record.fingerprint.clone(), None));
     }
     let fingerprint = loop_nest_audio::fingerprint(path).ok()?;
-    state.fingerprints.insert(
-        key,
-        FingerprintRecord {
-            size,
-            modified_nanos: modified,
-            fingerprint: fingerprint.clone(),
-        },
-    );
-    Some(fingerprint)
+    let record = FingerprintRecord {
+        size,
+        modified_nanos: modified,
+        fingerprint: fingerprint.clone(),
+    };
+    fingerprints.insert(key.clone(), record.clone());
+    Some((fingerprint, Some((key, record))))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::PathBuf};
+    use std::{collections::BTreeMap, fs, path::PathBuf, sync::mpsc::channel};
 
     use super::*;
-    use loop_nest_store::State;
 
     fn fixture(name: &str) -> PathBuf {
         // The fixtures live with the audio crate's tests; the workspace layout
@@ -133,6 +158,26 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../loop-nest-audio/tests/fixtures")
             .join(name)
+    }
+
+    fn scan(paths: &[PathBuf]) -> (Vec<Track>, Vec<PathBuf>, usize) {
+        let (sender, receiver) = channel();
+        scan_files(expand_paths(paths), BTreeMap::new(), &sender);
+        drop(sender);
+        let mut tracks = Vec::new();
+        let mut skipped = Vec::new();
+        let mut updates = 0;
+        for event in receiver {
+            match event {
+                ScanEvent::Track(track, update) => {
+                    tracks.push(track);
+                    updates += usize::from(update.is_some());
+                }
+                ScanEvent::Skipped(path) => skipped.push(path),
+                ScanEvent::Done => {}
+            }
+        }
+        (tracks, skipped, updates)
     }
 
     #[test]
@@ -145,46 +190,42 @@ mod tests {
         fs::create_dir(root.join("sub")).unwrap();
         fs::copy(fixture("tiny-retagged.ogg"), root.join("sub/again.ogg")).unwrap();
 
-        let mut state = State::default();
-        let outcome = scan_library(root, &mut state);
-        assert_eq!(outcome.tracks.len(), 2);
-        // scan_library canonicalizes the root (on macOS the temp dir's /var is a
-        // symlink to /private/var), so the expectation must be canonical too.
+        let (tracks, skipped, updates) = scan(&[root.to_path_buf()]);
+        assert_eq!(tracks.len(), 2);
+        // expand_paths canonicalizes the root (on macOS the temp dir's /var is
+        // a symlink to /private/var), so the expectation must be canonical too.
         let canonical_root = fs::canonicalize(root).unwrap();
-        assert_eq!(outcome.skipped, vec![canonical_root.join("broken.ogg")]);
+        assert_eq!(skipped, vec![canonical_root.join("broken.ogg")]);
+        assert_eq!(updates, 2, "both tracks were hashed");
 
-        let tiny = outcome
-            .tracks
+        let tiny = tracks
             .iter()
             .find(|track| track.path.ends_with("tiny.ogg"))
             .expect("tiny.ogg was scanned");
         assert_eq!(tiny.metadata.title.as_deref(), Some("Tiny Title"));
         assert!(tiny.loop_region.is_some());
-        assert_eq!(state.fingerprints.len(), 2, "both tracks were hashed");
-
-        // A second scan over an unchanged library agrees with the first (and is
-        // served by the fingerprint cache).
-        let again = scan_library(root, &mut state);
-        assert_eq!(again.tracks, outcome.tracks);
     }
 
     #[test]
-    fn load_tracks_keeps_order_and_drops_duplicates() {
+    fn expand_keeps_order_and_drops_duplicates() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let a = root.join("a.ogg");
         let b = root.join("b.ogg");
         fs::copy(fixture("tiny.ogg"), &a).unwrap();
         fs::copy(fixture("tiny-retagged.ogg"), &b).unwrap();
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::copy(fixture("tiny.ogg"), root.join("sub/c.ogg")).unwrap();
 
-        let mut state = State::default();
-        let missing = root.join("missing.ogg");
-        let outcome = load_tracks(
-            &[b.clone(), a.clone(), b.clone(), missing.clone()],
-            &mut state,
-        );
-        let names: Vec<String> = outcome
-            .tracks
+        // A file, a folder, then a file already inside the folder:
+        // expanded in place, the duplicate keeps its first position.
+        let (tracks, skipped, _) = scan(&[
+            b.clone(),
+            root.join("sub"),
+            root.join("sub/c.ogg"),
+            root.join("missing.ogg"),
+        ]);
+        let names: Vec<String> = tracks
             .iter()
             .map(|track| {
                 track
@@ -195,8 +236,8 @@ mod tests {
                     .into_owned()
             })
             .collect();
-        assert_eq!(names, ["b.ogg", "a.ogg"], "given order, duplicate dropped");
-        assert_eq!(outcome.skipped.len(), 1);
-        assert!(outcome.skipped[0].ends_with("missing.ogg"));
+        assert_eq!(names, ["b.ogg", "c.ogg"]);
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].ends_with("missing.ogg"));
     }
 }
