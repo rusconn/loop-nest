@@ -66,10 +66,10 @@ Note: the Linux build is untested on a real Linux desktop yet, as the author has
 ## Supported formats
 
 - ogg (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
+- flac (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
+- wav (loop points in the `smpl` chunk supported)
 - mp3
 - m4a
-- wav
-- flac
 
 ## License
 

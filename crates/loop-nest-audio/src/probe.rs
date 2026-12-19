@@ -8,7 +8,7 @@ use symphonia::core::{
     audio::Channels,
     codecs::audio::{
         AudioCodecParameters,
-        well_known::{CODEC_ID_AAC, CODEC_ID_VORBIS},
+        well_known::{CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_VORBIS},
     },
     formats::{FormatOptions, FormatReader, probe::Hint},
     io::{MediaSourceStream, MediaSourceStreamOptions},
@@ -114,11 +114,19 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
         loop_end = start.checked_add(length);
     }
 
-    // Loop tags are honored for Vorbis only; other formats loop
-    // whole regardless of what their metadata claims.
-    if params.codec != CODEC_ID_VORBIS {
+    // Loop tags are honored where they are a real convention:
+    // Vorbis comments in Ogg and FLAC. Other formats loop whole
+    // regardless of what their metadata claims; a WAV's loop
+    // lives in its smpl chunk instead.
+    if params.codec != CODEC_ID_VORBIS && params.codec != CODEC_ID_FLAC {
         loop_start = None;
         loop_end = None;
+    }
+    if loop_start.is_none()
+        && let Some((start, end)) = wav_smpl_loop(path)
+    {
+        loop_start = Some(start);
+        loop_end = Some(end);
     }
 
     // The container's frame count for AAC includes the encoder
@@ -366,4 +374,106 @@ fn edit_list_entry(body: &[u8]) -> Option<(u64, u64)> {
         pos += entry_len;
     }
     None
+}
+
+/// The first forward loop of a WAV file's `smpl` chunk, as
+/// (start, end) frames with the end exclusive. The chunk's own
+/// end is the last looped frame, hence the +1. Anything that
+/// is not a RIFF/WAVE file, or has no usable loop, is `None`;
+/// this never fails the probe.
+fn wav_smpl_loop(path: &Path) -> Option<(u64, u64)> {
+    let mut file = File::open(path).ok()?;
+    let mut header = [0u8; 12];
+    file.read_exact(&mut header).ok()?;
+    if &header[0..4] != b"RIFF" || &header[8..12] != b"WAVE" {
+        return None;
+    }
+    loop {
+        let mut chunk = [0u8; 8];
+        file.read_exact(&mut chunk).ok()?;
+        let size = u64::from(u32::from_le_bytes(chunk[4..8].try_into().ok()?));
+        if &chunk[0..4] == b"smpl" {
+            // 36-byte header, then 24 bytes per loop:
+            // cue point, type, start, end, fraction, play count.
+            let mut body = vec![0u8; usize::try_from(size.min(36 + 24)).ok()?];
+            file.read_exact(&mut body).ok()?;
+            if body.len() < 36 + 24 {
+                return None;
+            }
+            let loops = u32::from_le_bytes(body[28..32].try_into().ok()?);
+            if loops == 0 {
+                return None;
+            }
+            let field = |offset: usize| -> Option<u64> {
+                Some(u64::from(u32::from_le_bytes(
+                    body[offset..offset + 4].try_into().ok()?,
+                )))
+            };
+            if field(36 + 4)? != 0 {
+                return None; // not a forward loop
+            }
+            let start = field(36 + 8)?;
+            let end = field(36 + 12)?.checked_add(1)?;
+            return (start < end).then_some((start, end));
+        }
+        // Chunks are word-aligned.
+        file.seek(SeekFrom::Current(i64::try_from(size + (size & 1)).ok()?))
+            .ok()?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_temp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn wav_with_smpl(loops: &[(u32, u32, u32)]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for _ in 0..7 {
+            body.extend_from_slice(&0u32.to_le_bytes());
+        }
+        body.extend_from_slice(&u32::try_from(loops.len()).unwrap().to_le_bytes());
+        body.extend_from_slice(&0u32.to_le_bytes());
+        for &(kind, start, end) in loops {
+            for value in [0, kind, start, end, 0, 0] {
+                body.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&0u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        // An odd-sized chunk before smpl exercises the padding.
+        wav.extend_from_slice(b"JUNK");
+        wav.extend_from_slice(&3u32.to_le_bytes());
+        wav.extend_from_slice(b"abc\0");
+        wav.extend_from_slice(b"smpl");
+        wav.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+        wav.extend_from_slice(&body);
+        wav
+    }
+
+    #[test]
+    fn smpl_loop_end_is_inclusive() {
+        let path = write_temp("loop-nest-smpl.wav", &wav_with_smpl(&[(0, 100, 199)]));
+        assert_eq!(wav_smpl_loop(&path), Some((100, 200)));
+    }
+
+    #[test]
+    fn smpl_without_forward_loop_is_none() {
+        let path = write_temp("loop-nest-smpl-none.wav", &wav_with_smpl(&[]));
+        assert_eq!(wav_smpl_loop(&path), None);
+        let path = write_temp("loop-nest-smpl-pingpong.wav", &wav_with_smpl(&[(1, 0, 99)]));
+        assert_eq!(wav_smpl_loop(&path), None);
+    }
+
+    #[test]
+    fn non_wav_is_none() {
+        let path = write_temp("loop-nest-not-wav.bin", b"fLaC....");
+        assert_eq!(wav_smpl_loop(&path), None);
+    }
 }
