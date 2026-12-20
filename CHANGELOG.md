@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The pitch icon sits slightly lower, at its optical center
+
 ## [0.9.0] - 2026-12-19
 
 ### Changed
