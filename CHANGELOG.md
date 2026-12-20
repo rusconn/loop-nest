@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Symlinked track files inside a registered folder are picked up under the link's own name, so one file can be shared between folders
+
 ### Changed
 
 - The pitch icon sits slightly lower, at its optical center

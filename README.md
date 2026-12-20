@@ -59,7 +59,7 @@ Registering from folders **replaces** the library with the folders' contents, wh
 
 The magnifier button searches the library by title, artist, album, file name, or folder name; separate words with spaces to require all of them. The filter stays applied after the search field closes; `Enter` in the field plays the first match.
 
-One way to organize a library: keep one folder per game under a common parent folder, open the parent folder, and narrow the list by searching a game folder's name. Search matches the folder a track sits in and the one above it, so the whole collection stays one search away.
+One way to organize a library: keep one folder per game under a common parent folder, open the parent folder, and narrow the list by searching a game folder's name. Search matches the folder a track sits in and the one above it, so the whole collection stays one search away. A track can belong to several folders at once through symbolic links: a link inside a registered folder is picked up under the link's own name, and its volume and pitch are shared with the original.
 
 ### Keyboard shortcuts
 

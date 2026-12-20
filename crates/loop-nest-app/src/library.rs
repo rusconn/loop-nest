@@ -43,6 +43,13 @@ pub fn expand_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
             collect_audio_files(&root, &mut found);
             found.sort();
             files.extend(found);
+        } else if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            // Keep the link's own path: restoring the library
+            // passes registered files through here, and a link
+            // must stay a link so search keeps seeing its name
+            // and folder.
+            files.push(path.clone());
         } else {
             files.push(fs::canonicalize(path).unwrap_or_else(|_| path.clone()));
         }
@@ -83,7 +90,7 @@ fn collect_audio_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if file_type.is_dir() {
             collect_audio_files(&path, out);
-        } else if file_type.is_file()
+        } else if (file_type.is_file() || (file_type.is_symlink() && path.is_file()))
             && path.extension().is_some_and(|ext| {
                 ["ogg", "mp3", "wav", "m4a", "flac"]
                     .iter()
@@ -204,6 +211,44 @@ mod tests {
             .expect("tiny.ogg was scanned");
         assert_eq!(tiny.metadata.title.as_deref(), Some("Tiny Title"));
         assert!(tiny.loop_region.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_follows_file_symlinks_but_not_folder_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("real")).unwrap();
+        fs::copy(fixture("tiny.ogg"), root.join("real/song.ogg")).unwrap();
+        fs::create_dir(root.join("shared")).unwrap();
+        std::os::unix::fs::symlink(root.join("real/song.ogg"), root.join("shared/link.ogg"))
+            .unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("folder-link")).unwrap();
+        std::os::unix::fs::symlink(root.join("missing.ogg"), root.join("shared/broken.ogg"))
+            .unwrap();
+
+        let (tracks, skipped, _) = scan(&[root.to_path_buf()]);
+        // Restoring passes the registered files back through
+        // expand_paths; the link must survive that round trip.
+        let restored: Vec<PathBuf> = tracks.iter().map(|track| track.path.clone()).collect();
+        let (tracks, _, _) = scan(&restored);
+        let names: Vec<String> = tracks
+            .iter()
+            .map(|track| {
+                track
+                    .path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        // The link registers under its own path, so search sees
+        // the link's file and folder names; the folder link is
+        // not followed and the broken link is ignored.
+        assert_eq!(names, ["song.ogg", "link.ogg"]);
+        assert_eq!(skipped.len(), 0);
+        assert_eq!(tracks[0].id, tracks[1].id, "same fingerprint");
     }
 
     #[test]
