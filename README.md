@@ -11,7 +11,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Automatic loudness normalization** — each track's loudness is measured (BS.1770) and playback is leveled to a common target, so soundtracks from different games play at a consistent volume.
 - **Volume and pitch adjustment** — from 50% to 150%, applied live while playing, with no click, gap, or stutter.
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
-- **Library search** — filter by title, artist, album, file name, or folder name, for libraries that hold many games' soundtracks at once.
+- **Library search** — filter a large library down to what you want to hear.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **Lightweight** — a native app in a single ~15 MB binary, using roughly ~25 MB of memory while playing.
 
@@ -46,10 +46,19 @@ Note: the Linux build is untested on a real Linux desktop yet, as the author has
 
 ## Usage
 
-- The round buttons above the track list load music: the folder button **replaces** the library with a folder's contents; the stacked-files button **adds** individual files to the current library.
-- Drag and drop works the same way: dropping a folder replaces the library, dropping files adds them.
-- The magnifier button searches the library. The filter stays applied after the search field closes; `Enter` in the field plays the first match.
-- Click a track to play it.
+1. Register your music, in any of these ways:
+   - Pick folders with the folder button
+   - Pick files with the stacked-files button
+   - Drag and drop folders or files onto the window
+2. Click a track to play it.
+
+Registering from folders **replaces** the library with the folders' contents, while registering files **adds** them to the current library. A drop that includes a folder replaces; a drop of files only adds. The library is remembered, so it is there again the next time you start LoopNest.
+
+### Search
+
+The magnifier button searches the library by title, artist, album, file name, or folder name; separate words with spaces to require all of them. The filter stays applied after the search field closes; `Enter` in the field plays the first match.
+
+One way to organize a library: keep one folder per game under a common parent folder, open the parent folder, and narrow the list by searching a game folder's name. Search matches the folder a track sits in and the one above it, so the whole collection stays one search away.
 
 ### Keyboard shortcuts
 
