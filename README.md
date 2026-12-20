@@ -13,6 +13,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Automatic per-track memory** — volume and pitch are saved per track and restored the next time it plays.
 - **Library search** — filter a large library down to what you want to hear.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
+- **No network access** — LoopNest never connects to the network; there are no accounts, no telemetry, and no update checks.
 - **Lightweight** — a native app in a single ~15 MB binary, using roughly ~25 MB of memory while playing.
 
 ## Requirements
