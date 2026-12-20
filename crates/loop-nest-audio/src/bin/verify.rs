@@ -310,6 +310,15 @@ fn main() {
         );
     }
 
+    // The producer duplicates mono to stereo; checks from here
+    // on run in the output channel layout.
+    let out_channels = if channels == 1 { 2 } else { channels };
+    let out_ref: Vec<f32> = if channels == 1 {
+        feeder_ref.iter().flat_map(|s| [*s, *s]).collect()
+    } else {
+        feeder_ref.clone()
+    };
+
     // 3. Producer wrap against the ideal loop pattern.
     let region = match (loop_start, loop_length) {
         (Some(s), Some(l)) => Some((s, Some(s + l))),
@@ -327,7 +336,7 @@ fn main() {
         // Produce a little over two full loops.
         let want_frames = region_len * 2 + region_len / 2;
         let mut wrapped: Vec<f32> = Vec::new();
-        while wrapped.len() / channels < want_frames {
+        while wrapped.len() / out_channels < want_frames {
             match producer.next_chunk() {
                 Some(chunk) => {
                     if chunk.samples.is_empty() {
@@ -338,15 +347,15 @@ fn main() {
                 None => break,
             }
         }
-        let wrapped_frames = wrapped.len() / channels;
+        let wrapped_frames = wrapped.len() / out_channels;
         let mut diffs = 0usize;
         let mut max_err = 0f32;
         let mut first_bad: Option<usize> = None;
         for f in 0..wrapped_frames {
             let ideal_frame = start as usize + (f % region_len);
-            for c in 0..channels {
-                let got = wrapped[f * channels + c];
-                let want = feeder_ref[ideal_frame * channels + c];
+            for c in 0..out_channels {
+                let got = wrapped[f * out_channels + c];
+                let want = out_ref[ideal_frame * out_channels + c];
                 if got != want {
                     diffs += 1;
                     max_err = max_err.max((got - want).abs());
@@ -379,7 +388,7 @@ fn main() {
             let outro_len = (total as u64 - target) as usize;
             let want_frames = outro_len + end as usize + (end - start) as usize;
             let mut played: Vec<f32> = Vec::new();
-            while played.len() / channels < want_frames {
+            while played.len() / out_channels < want_frames {
                 match producer.next_chunk() {
                     Some(chunk) => {
                         if chunk.samples.is_empty() {
@@ -390,7 +399,7 @@ fn main() {
                     None => break,
                 }
             }
-            let played_frames = played.len() / channels;
+            let played_frames = played.len() / out_channels;
             let mut diffs = 0usize;
             let mut max_err = 0f32;
             let mut first_bad: Option<usize> = None;
@@ -405,9 +414,9 @@ fn main() {
                         start as usize + (q - end as usize) % (end - start) as usize
                     }
                 };
-                for c in 0..channels {
-                    let got = played[f * channels + c];
-                    let want = feeder_ref[ideal_frame * channels + c];
+                for c in 0..out_channels {
+                    let got = played[f * out_channels + c];
+                    let want = out_ref[ideal_frame * out_channels + c];
                     if got != want {
                         diffs += 1;
                         max_err = max_err.max((got - want).abs());
@@ -435,7 +444,7 @@ fn main() {
         let mut producer = Producer::new(feeder);
         let want_frames = total + total / 2;
         let mut played: Vec<f32> = Vec::new();
-        while played.len() / channels < want_frames {
+        while played.len() / out_channels < want_frames {
             match producer.next_chunk() {
                 Some(chunk) => {
                     if chunk.samples.is_empty() {
@@ -446,13 +455,13 @@ fn main() {
                 None => break,
             }
         }
-        let played_frames = played.len() / channels;
+        let played_frames = played.len() / out_channels;
         let mut diffs = 0usize;
         let mut first_bad: Option<usize> = None;
         for f in 0..played_frames.min(want_frames) {
             let ideal_frame = f % total;
-            for c in 0..channels {
-                if played[f * channels + c] != feeder_ref[ideal_frame * channels + c] {
+            for c in 0..out_channels {
+                if played[f * out_channels + c] != out_ref[ideal_frame * out_channels + c] {
                     diffs += 1;
                     if first_bad.is_none() {
                         first_bad = Some(f);
@@ -484,7 +493,7 @@ fn main() {
         if start_at > 0 {
             player.seek_to_frames(start_at as u64);
         }
-        let mut buf = vec![0.0; 512 * channels];
+        let mut buf = vec![0.0; 512 * out_channels];
         // Phase 1: render until the playhead moves (priming done,
         // content flowing). Phase 2: count buffers until the wrap.
         let mut flowing = false;
@@ -538,7 +547,7 @@ fn main() {
         let mut player = HeadlessPlayer::new(feeder, info.sample_rate, 1.5);
         player.set_region(Some((start, Some(end))));
         player.seek_to_frames(start);
-        let mut buf = vec![0.0; 512 * channels];
+        let mut buf = vec![0.0; 512 * out_channels];
         let mut prev: Option<u64> = None;
         let mut wraps = 0usize;
         let mut max_playhead = 0u64;
@@ -586,7 +595,7 @@ fn main() {
             let mut player = HeadlessPlayer::new(feeder, info.sample_rate, 1.5);
             player.set_region(Some((start, Some(end))));
             player.seek_to_frames(target);
-            let mut buf = vec![0.0; 512 * channels];
+            let mut buf = vec![0.0; 512 * out_channels];
             let mut prev: Option<u64> = None;
             let mut eof_wraps = 0usize;
             let mut region_wraps = 0usize;
@@ -645,14 +654,14 @@ fn main() {
             let feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
             let mut player = HeadlessPlayer::new(feeder, dev, r);
             player.seek_to_frames(impulse_frame - 1000);
-            let mut buf = vec![0.0; 512 * channels];
+            let mut buf = vec![0.0; 512 * out_channels];
             let mut best_idx = 0usize;
             let mut best_val = 0f32;
             let mut idx = 0usize;
             'scan: while idx <= 300_000 {
                 player.render(&mut buf);
                 for f in 0..512 {
-                    let v = buf[f * channels].abs();
+                    let v = buf[f * out_channels].abs();
                     if v > best_val {
                         best_val = v;
                         best_idx = idx;
@@ -686,7 +695,7 @@ fn main() {
         let (params, track_id) = probe_params(&path);
         let feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
         let mut player = HeadlessPlayer::new(feeder, info.sample_rate, 1.0);
-        let mut buf = vec![0.0; 512 * channels];
+        let mut buf = vec![0.0; 512 * out_channels];
         let mut finite = true;
         // Render `buffers` buffers; return the mean playhead
         // advance per buffer over the last 10.
@@ -699,10 +708,14 @@ fn main() {
                     finite = false;
                 }
                 let playhead = player.playhead_frames();
-                if playhead < prev {
-                    live_ok = false; // playhead moved backwards
-                }
-                deltas.push((playhead - prev) as f64);
+                // A short file wraps during the phases; count the
+                // advance across the wrap instead of failing.
+                let delta = if playhead >= prev {
+                    playhead - prev
+                } else {
+                    playhead + total as u64 - prev
+                };
+                deltas.push(delta as f64);
                 prev = playhead;
             }
             deltas[deltas.len() - 10..].iter().sum::<f64>() / 10.0
@@ -727,14 +740,14 @@ fn main() {
         let (params, track_id) = probe_params(&path);
         let feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
         let mut player = HeadlessPlayer::new(feeder, info.sample_rate, 1.0);
-        let mut buf = vec![0.0; 512 * channels];
-        let mut prev = vec![0.0f32; channels];
+        let mut buf = vec![0.0; 512 * out_channels];
+        let mut prev = vec![0.0f32; out_channels];
         let mut natural = 0f32;
         for _ in 0..100 {
             player.render(&mut buf);
             for f in 0..512 {
-                for c in 0..channels {
-                    let s = buf[f * channels + c];
+                for c in 0..out_channels {
+                    let s = buf[f * out_channels + c];
                     natural = natural.max((s - prev[c]).abs());
                     prev[c] = s;
                 }
@@ -745,8 +758,8 @@ fn main() {
         for _ in 0..100 {
             player.render(&mut buf);
             for f in 0..512 {
-                for c in 0..channels {
-                    let s = buf[f * channels + c];
+                for c in 0..out_channels {
+                    let s = buf[f * out_channels + c];
                     boundary = boundary.max((s - prev[c]).abs());
                     prev[c] = s;
                 }
@@ -767,15 +780,15 @@ fn main() {
             let (params, track_id) = probe_params(&path);
             let feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
             let mut player = HeadlessPlayer::new(feeder, device_rate, 1.0);
-            let mut buf = vec![0.0; 512 * channels];
-            let mut prev = vec![0.0f32; channels];
+            let mut buf = vec![0.0; 512 * out_channels];
+            let mut prev = vec![0.0f32; out_channels];
             let mut start = 0f32;
             let mut natural = 0f32;
             for i in 0..100 {
                 player.render(&mut buf);
                 for f in 0..512 {
-                    for c in 0..channels {
-                        let s = buf[f * channels + c];
+                    for c in 0..out_channels {
+                        let s = buf[f * out_channels + c];
                         let step = (s - prev[c]).abs();
                         if i == 0 {
                             start = start.max(step);
@@ -806,14 +819,14 @@ fn main() {
         let (params, track_id) = probe_params(&path);
         let feeder = Feeder::open(&path, &params, track_id).expect("feeder open");
         let mut player = HeadlessPlayer::new(feeder, info.sample_rate, 1.0);
-        let mut buf = vec![0.0; 512 * channels];
-        let mut prev = vec![0.0f32; channels];
+        let mut buf = vec![0.0; 512 * out_channels];
+        let mut prev = vec![0.0f32; out_channels];
         let mut natural = 0f32;
         for _ in 0..100 {
             player.render(&mut buf);
             for f in 0..512 {
-                for c in 0..channels {
-                    let s = buf[f * channels + c];
+                for c in 0..out_channels {
+                    let s = buf[f * out_channels + c];
                     natural = natural.max((s - prev[c]).abs());
                     prev[c] = s;
                 }
@@ -828,8 +841,8 @@ fn main() {
         for i in 0..100 {
             player.render(&mut buf);
             for f in 0..512 {
-                for c in 0..channels {
-                    let s = buf[f * channels + c];
+                for c in 0..out_channels {
+                    let s = buf[f * out_channels + c];
                     if i < 2 {
                         boundary = boundary.max((s - prev[c]).abs());
                     }
@@ -844,8 +857,8 @@ fn main() {
         for i in 0..100 {
             player.render(&mut buf);
             for f in 0..512 {
-                for c in 0..channels {
-                    let s = buf[f * channels + c];
+                for c in 0..out_channels {
+                    let s = buf[f * out_channels + c];
                     if i < 2 {
                         boundary = boundary.max((s - prev[c]).abs());
                     }
