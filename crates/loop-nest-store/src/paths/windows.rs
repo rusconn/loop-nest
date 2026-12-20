@@ -10,5 +10,6 @@ pub(super) fn app_paths() -> Option<AppPaths> {
         config_file: config_dir.join("config.toml"),
         tracks_file: config_dir.join("tracks.json"),
         state_file: state_dir.join("state.json"),
+        cache_file: dirs.cache_dir().join("cache.json"),
     })
 }

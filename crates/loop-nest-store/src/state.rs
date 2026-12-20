@@ -48,9 +48,12 @@ pub struct State {
     /// remembered just the last opened folder. Never written back.
     #[serde(default, skip_serializing)]
     pub last_folder: Option<PathBuf>,
-    #[serde(default)]
+    /// Read only to migrate caches stored by older builds, which
+    /// kept them in state.json. Never written back; the caches
+    /// live in cache.json now.
+    #[serde(default, skip_serializing)]
     pub fingerprints: BTreeMap<String, FingerprintRecord>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub loudness: BTreeMap<String, LoudnessRecord>,
     #[serde(default)]
     pub window: Option<WindowGeometry>,

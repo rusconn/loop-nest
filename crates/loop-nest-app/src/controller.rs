@@ -11,8 +11,8 @@ use std::{
 use loop_nest_audio::{Error, Player, measure_loudness, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    ConfigStore, LoudnessRecord, Notice, StateStore, TrackEntry, TracksStore, WindowGeometry,
-    app_paths,
+    CacheStore, ConfigStore, LoudnessRecord, Notice, StateStore, TrackEntry, TracksStore,
+    WindowGeometry, app_paths,
 };
 
 use crate::{
@@ -67,6 +67,7 @@ struct PendingMeasurement {
 pub struct Controller {
     tracks: TracksStore,
     state: StateStore,
+    cache: CacheStore,
     notices: Vec<Notice>,
     library: Vec<Track>,
     skipped: Vec<PathBuf>,
@@ -97,6 +98,14 @@ impl Controller {
         let (_config, config_notice) = ConfigStore::load(paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
         let state = StateStore::load(paths.state_file);
+        let mut cache = CacheStore::load(paths.cache_file);
+        // One-time migration: older builds kept the caches in
+        // state.json. Adopt them when cache.json has none yet;
+        // the next state save drops the legacy keys.
+        if cache.cache.fingerprints.is_empty() && cache.cache.loudness.is_empty() {
+            cache.cache.fingerprints = state.state.fingerprints.clone();
+            cache.cache.loudness = state.state.loudness.clone();
+        }
         let notices = [config_notice, tracks_notice]
             .into_iter()
             .flatten()
@@ -104,6 +113,7 @@ impl Controller {
         let mut controller = Self {
             tracks,
             state,
+            cache,
             notices,
             library: Vec::new(),
             skipped: Vec::new(),
@@ -217,7 +227,7 @@ impl Controller {
             }
             self.refresh_visible();
         }
-        let fingerprints = self.state.state.fingerprints.clone();
+        let fingerprints = self.cache.cache.fingerprints.clone();
         let (sender, receiver) = channel();
         // Expansion (walking folders) can itself be slow on a
         // cold disk, so it runs on the job thread too.
@@ -250,7 +260,7 @@ impl Controller {
             match scan.receiver.try_recv() {
                 Ok(ScanEvent::Track(track, update)) => {
                     if let Some((key, record)) = update {
-                        self.state.state.fingerprints.insert(key, record);
+                        self.cache.cache.fingerprints.insert(key, record);
                     }
                     if !self.library.iter().any(|known| known.path == track.path) {
                         self.library.push(track);
@@ -272,6 +282,7 @@ impl Controller {
         }
         if completed.is_some() {
             self.pending_scan = None;
+            self.cache.save();
             self.sync_library_state();
             if let Some(paths) = self.queued_scans.pop_front() {
                 self.start_scan(paths, false);
@@ -316,7 +327,7 @@ impl Controller {
         for pending in &mut self.pending_measurements {
             pending.start_when_done = false;
         }
-        if let Some(record) = self.state.state.loudness.get(&track.id).copied() {
+        if let Some(record) = self.cache.cache.loudness.get(&track.id).copied() {
             let gain = normalization_gain(record.lufs, record.peak_dbfs);
             return self.start_track(index, &track, gain);
         }
@@ -400,8 +411,8 @@ impl Controller {
                     let pending = self.pending_measurements.remove(index);
                     let gain = record.map_or(1.0, |record| {
                         cached = true;
-                        self.state
-                            .state
+                        self.cache
+                            .cache
                             .loudness
                             .insert(pending.track.id.clone(), record);
                         normalization_gain(record.lufs, record.peak_dbfs)
@@ -423,7 +434,7 @@ impl Controller {
             }
         }
         if cached {
-            self.state.save();
+            self.cache.save();
         }
         let (index, track, gain) = start?;
         self.start_track(index, &track, gain).err()
@@ -834,6 +845,7 @@ mod tests {
         Controller {
             tracks,
             state,
+            cache: CacheStore::load(PathBuf::from("/nonexistent/cache.json")),
             notices: Vec::new(),
             library: vec![track("0123456789abcdef")],
             skipped: Vec::new(),

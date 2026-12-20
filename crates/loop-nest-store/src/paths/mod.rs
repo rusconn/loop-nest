@@ -17,6 +17,7 @@ pub struct AppPaths {
     pub config_file: PathBuf,
     pub tracks_file: PathBuf,
     pub state_file: PathBuf,
+    pub cache_file: PathBuf,
 }
 
 #[must_use]

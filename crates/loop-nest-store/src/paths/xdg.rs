@@ -12,6 +12,7 @@ pub(super) fn app_paths() -> Option<AppPaths> {
     xdg_paths(
         env::var("XDG_CONFIG_HOME").ok().as_deref(),
         env::var("XDG_STATE_HOME").ok().as_deref(),
+        env::var("XDG_CACHE_HOME").ok().as_deref(),
         env::var("HOME").ok().as_deref(),
     )
 }
@@ -19,15 +20,18 @@ pub(super) fn app_paths() -> Option<AppPaths> {
 pub(super) fn xdg_paths(
     xdg_config: Option<&str>,
     xdg_state: Option<&str>,
+    xdg_cache: Option<&str>,
     home: Option<&str>,
 ) -> Option<AppPaths> {
     let home = Path::new(home.filter(|value| !value.is_empty())?);
     let config_dir = xdg_dir(xdg_config, home, ".config").join("loop-nest");
     let state_dir = xdg_dir(xdg_state, home, ".local/state").join("loop-nest");
+    let cache_dir = xdg_dir(xdg_cache, home, ".cache").join("loop-nest");
     Some(AppPaths {
         config_file: config_dir.join("config.toml"),
         tracks_file: config_dir.join("tracks.json"),
         state_file: state_dir.join("state.json"),
+        cache_file: cache_dir.join("cache.json"),
     })
 }
 
@@ -47,7 +51,7 @@ mod tests {
 
     #[test]
     fn xdg_defaults_live_under_home() {
-        let paths = xdg_paths(None, None, Some("/home/u")).unwrap();
+        let paths = xdg_paths(None, None, None, Some("/home/u")).unwrap();
         assert_eq!(
             paths.config_file,
             PathBuf::from("/home/u/.config/loop-nest/config.toml")
@@ -60,11 +64,21 @@ mod tests {
             paths.state_file,
             PathBuf::from("/home/u/.local/state/loop-nest/state.json")
         );
+        assert_eq!(
+            paths.cache_file,
+            PathBuf::from("/home/u/.cache/loop-nest/cache.json")
+        );
     }
 
     #[test]
     fn xdg_variables_win_when_absolute() {
-        let paths = xdg_paths(Some("/cfg"), Some("/state"), Some("/home/u")).unwrap();
+        let paths = xdg_paths(
+            Some("/cfg"),
+            Some("/state"),
+            Some("/cache"),
+            Some("/home/u"),
+        )
+        .unwrap();
         assert_eq!(
             paths.config_file,
             PathBuf::from("/cfg/loop-nest/config.toml")
@@ -73,11 +87,15 @@ mod tests {
             paths.state_file,
             PathBuf::from("/state/loop-nest/state.json")
         );
+        assert_eq!(
+            paths.cache_file,
+            PathBuf::from("/cache/loop-nest/cache.json")
+        );
     }
 
     #[test]
     fn relative_or_empty_xdg_variables_are_ignored() {
-        let paths = xdg_paths(Some("rel/cfg"), Some(""), Some("/home/u")).unwrap();
+        let paths = xdg_paths(Some("rel/cfg"), Some(""), Some("rel"), Some("/home/u")).unwrap();
         assert_eq!(
             paths.config_file,
             PathBuf::from("/home/u/.config/loop-nest/config.toml")
@@ -90,7 +108,7 @@ mod tests {
 
     #[test]
     fn no_home_no_paths() {
-        assert_eq!(xdg_paths(None, None, None), None);
-        assert_eq!(xdg_paths(None, None, Some("")), None);
+        assert_eq!(xdg_paths(None, None, None, None), None);
+        assert_eq!(xdg_paths(None, None, None, Some("")), None);
     }
 }
