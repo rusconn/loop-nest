@@ -81,6 +81,28 @@ One way to organize a library: keep one folder per game under a common parent fo
 | `Cmd`/`Ctrl` + `F`       | Search the library            |
 | `Esc`                    | Close the search field        |
 
+## Settings files
+
+Two files are yours to touch:
+
+### config.toml
+
+App-wide settings. There are no settings yet; the file is reserved for future options and is only created once there is something to save.
+
+| Platform      | Path                                                                  |
+| ------------- | --------------------------------------------------------------------- |
+| macOS / Linux | `$XDG_CONFIG_HOME/loop-nest/config.toml` (`~/.config/...` by default) |
+| Windows       | `%APPDATA%\rusconn\loop-nest\config\config.toml`                      |
+
+### tracks.json
+
+Per-track volume and pitch. Entries are keyed by a fingerprint of the audio data itself, so a track keeps its settings when the file is moved, renamed, or retagged. Copy this file to another machine to carry your per-track settings over.
+
+| Platform      | Path                                                                  |
+| ------------- | --------------------------------------------------------------------- |
+| macOS / Linux | `$XDG_CONFIG_HOME/loop-nest/tracks.json` (`~/.config/...` by default) |
+| Windows       | `%APPDATA%\rusconn\loop-nest\config\tracks.json`                      |
+
 ## License
 
 LoopNest is free software, distributed under the terms of the [GNU General Public License version 3](LICENSE) or (at your option) any later version. See the [LICENSE](LICENSE) file for the full text, and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the licenses of the libraries it builds on.
