@@ -16,6 +16,14 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **No network access** — LoopNest never connects to the network; there are no accounts, no telemetry, and no update checks.
 - **Lightweight** — a native app in a single ~15 MB binary, using roughly ~25 MB of memory while playing.
 
+## Supported formats
+
+- ogg (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
+- flac (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
+- wav (loop points in the `smpl` chunk supported)
+- mp3
+- m4a
+
 ## Requirements
 
 - macOS 11 or later, Apple Silicon (arm64)
@@ -72,14 +80,6 @@ One way to organize a library: keep one folder per game under a common parent fo
 | `m`                      | Mute                          |
 | `Cmd`/`Ctrl` + `F`       | Search the library            |
 | `Esc`                    | Close the search field        |
-
-## Supported formats
-
-- ogg (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
-- flac (`LOOPSTART` + `LOOPLENGTH`/`LOOPEND` supported)
-- wav (loop points in the `smpl` chunk supported)
-- mp3
-- m4a
 
 ## License
 
