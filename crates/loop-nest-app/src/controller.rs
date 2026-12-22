@@ -11,8 +11,8 @@ use std::{
 use loop_nest_audio::{Error, Player, measure_loudness, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, LoudnessRecord, Notice, StateStore, TrackEntry, TracksStore,
-    WindowGeometry, app_paths,
+    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TrackEntry,
+    TracksStore, WindowGeometry, app_paths,
 };
 
 use crate::{
@@ -145,6 +145,12 @@ impl Controller {
     #[must_use]
     pub fn notices(&self) -> &[Notice] {
         &self.notices
+    }
+
+    /// The configured UI font, for the GUI to apply at startup.
+    #[must_use]
+    pub fn font_config(&self) -> &FontConfig {
+        &self.config.config.font
     }
 
     #[must_use]

@@ -834,7 +834,20 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let controller = Rc::new(RefCell::new(controller));
     let window = AppWindow::new()?;
-    window.set_ui_font_family(platform::UI_FONT_FAMILY.into());
+    {
+        let controller = controller.borrow();
+        let font = controller.font_config();
+        window.set_ui_font_family(
+            font.family
+                .clone()
+                .unwrap_or_else(|| platform::UI_FONT_FAMILY.to_owned())
+                .into(),
+        );
+        #[allow(clippy::cast_possible_truncation)]
+        window.set_ui_font_size(font.size as f32);
+        #[allow(clippy::cast_possible_truncation)]
+        window.set_ui_font_weight(font.weight as i32);
+    }
     platform::clear_window_icon(&window);
 
     let restorer = geometry::wire_window_geometry(&window, &controller);

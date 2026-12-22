@@ -22,8 +22,8 @@ export component AppWindow inherits Window {
     // generic "monospace" is not used: Slint's macOS font stack
     // resolves it to Courier, and it names no font on Linux.
     default-font-family: root.ui-font-family;
-    default-font-weight: 600;
-    default-font-size: 13px;
+    default-font-weight: root.ui-font-weight;
+    default-font-size: root.ui-font-size;
     background: Palette.background;
     min-width: 300px;
     min-height: 340px;
@@ -33,6 +33,8 @@ export component AppWindow inherits Window {
     forward-focus: key-scope;
 
     in property <string> ui-font-family: "Menlo";
+    in property <length> ui-font-size: 13px;
+    in property <int> ui-font-weight: 600;
     in property <[TrackRow]> tracks;
     in property <int> current-index: -1;
     in property <bool> playing: false;

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The UI font family, size and weight can be set in `config.toml` (see Settings files in the README)
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

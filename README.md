@@ -100,6 +100,13 @@ Default values:
 [loudness]
 enabled = true
 target_lufs = -18.0 # clamped to [-30, -6]
+
+[font]
+# family = "Menlo" # macOS
+# family = "Consolas" # Windows
+# family = "DejaVu Sans Mono" # Linux
+size = 13.0 # clamped to [10, 16]
+weight = 600 # clamped to [100, 900]
 ```
 
 ### tracks.json

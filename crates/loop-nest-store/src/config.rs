@@ -24,6 +24,8 @@ pub struct ConfigStore {
 pub struct Config {
     #[serde(default)]
     pub loudness: LoudnessConfig,
+    #[serde(default)]
+    pub font: FontConfig,
     #[serde(flatten)]
     pub unknown: toml::Table,
 }
@@ -68,6 +70,57 @@ fn default_target_lufs() -> f64 {
     LoudnessConfig::DEFAULT_TARGET_LUFS
 }
 
+/// UI font settings. The whole UI uses one font, so these replace
+/// the platform defaults outright.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FontConfig {
+    /// The font family name. None keeps the platform default
+    /// (`Menlo` on macOS, `Consolas` on Windows,
+    /// `DejaVu Sans Mono` on Linux). A name that matches no
+    /// installed font falls back
+    /// to a proportional font; a monospace family is assumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    /// The font size in logical pixels. Clamped to 10..=16 on
+    /// load: the layout's fixed row heights leave no room for
+    /// larger text, and smaller stops being readable.
+    #[serde(default = "default_font_size")]
+    pub size: f64,
+    /// The font weight. Clamped to 100..=900 on load.
+    #[serde(default = "default_font_weight")]
+    pub weight: i64,
+    #[serde(flatten)]
+    pub unknown: toml::Table,
+}
+
+impl FontConfig {
+    pub const DEFAULT_SIZE: f64 = 13.0;
+    pub const MIN_SIZE: f64 = 10.0;
+    pub const MAX_SIZE: f64 = 16.0;
+    pub const DEFAULT_WEIGHT: i64 = 600;
+    pub const MIN_WEIGHT: i64 = 100;
+    pub const MAX_WEIGHT: i64 = 900;
+}
+
+impl Default for FontConfig {
+    fn default() -> Self {
+        Self {
+            family: None,
+            size: Self::DEFAULT_SIZE,
+            weight: Self::DEFAULT_WEIGHT,
+            unknown: toml::Table::new(),
+        }
+    }
+}
+
+fn default_font_size() -> f64 {
+    FontConfig::DEFAULT_SIZE
+}
+
+fn default_font_weight() -> i64 {
+    FontConfig::DEFAULT_WEIGHT
+}
+
 impl ConfigStore {
     #[must_use]
     pub fn load(path: PathBuf) -> (Self, Vec<Notice>) {
@@ -85,7 +138,7 @@ impl ConfigStore {
                     // A value that had to be adjusted is not written
                     // back: saving would silently replace what the
                     // user wrote with the adjusted value.
-                    let save_allowed = adjust_target_lufs(&mut config, &path, &mut notices);
+                    let save_allowed = adjust_values(&mut config, &path, &mut notices);
                     (config, save_allowed, notices)
                 }
                 Err(_) => (
@@ -132,7 +185,7 @@ impl ConfigStore {
 }
 
 /// The dotted paths of every key this build does not know, at the
-/// top level and inside `[loudness]`.
+/// top level and inside the known tables.
 fn unknown_keys(config: &Config) -> Vec<String> {
     let mut keys: Vec<String> = config.unknown.keys().cloned().collect();
     keys.extend(
@@ -142,44 +195,139 @@ fn unknown_keys(config: &Config) -> Vec<String> {
             .keys()
             .map(|key| format!("loudness.{key}")),
     );
+    keys.extend(config.font.unknown.keys().map(|key| format!("font.{key}")));
     keys
 }
 
-/// Bring `target_lufs` into range, reporting what changed when
-/// normalization is enabled. A disabled target is not in use, so
-/// adjusting it silently keeps the notice for the launch that
-/// enables it. Returns whether the file may be saved over.
-fn adjust_target_lufs(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
-    let target = config.loudness.target_lufs;
-    let report = config.loudness.enabled;
-    if !target.is_finite() {
-        config.loudness.target_lufs = LoudnessConfig::DEFAULT_TARGET_LUFS;
+/// Bring every adjustable value into range, reporting what
+/// changed. Returns whether the file may be saved over.
+fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+    // A disabled loudness target is not in use, so adjusting it
+    // silently keeps the notice for the launch that enables it.
+    let target = adjust_f64(
+        &mut config.loudness.target_lufs,
+        LoudnessConfig::MIN_TARGET_LUFS,
+        LoudnessConfig::MAX_TARGET_LUFS,
+        LoudnessConfig::DEFAULT_TARGET_LUFS,
+        "loudness.target_lufs",
+        path,
+        notices,
+        config.loudness.enabled,
+    );
+    let size = adjust_f64(
+        &mut config.font.size,
+        FontConfig::MIN_SIZE,
+        FontConfig::MAX_SIZE,
+        FontConfig::DEFAULT_SIZE,
+        "font.size",
+        path,
+        notices,
+        true,
+    );
+    let weight = adjust_i64(
+        &mut config.font.weight,
+        FontConfig::MIN_WEIGHT,
+        FontConfig::MAX_WEIGHT,
+        "font.weight",
+        path,
+        notices,
+    );
+    let family = adjust_family(config, path, notices);
+    target && size && weight && family
+}
+
+/// An empty family name names no font, so it counts as unset and
+/// the platform default applies. Surrounding whitespace is
+/// trimmed for the same reason: it would only break the lookup.
+fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+    let Some(family) = &config.font.family else {
+        return true;
+    };
+    let trimmed = family.trim();
+    if trimmed.is_empty() {
+        notices.push(Notice::ConfigValueInvalid {
+            path: path.to_path_buf(),
+            key: "font.family".to_owned(),
+            found: format!("{family:?}"),
+            used: "the platform default".to_owned(),
+        });
+        config.font.family = None;
+        return false;
+    }
+    if trimmed != family {
+        config.font.family = Some(trimmed.to_owned());
+        return false;
+    }
+    true
+}
+
+/// Bring a float setting into range, reporting what changed
+/// when `report` is set. A non-finite value falls back to
+/// `default`. Returns whether the file may be saved over.
+#[allow(clippy::too_many_arguments)]
+fn adjust_f64(
+    value: &mut f64,
+    min: f64,
+    max: f64,
+    default: f64,
+    key: &str,
+    path: &Path,
+    notices: &mut Vec<Notice>,
+    report: bool,
+) -> bool {
+    let found = *value;
+    if !found.is_finite() {
+        *value = default;
         if report {
             notices.push(Notice::ConfigValueInvalid {
                 path: path.to_path_buf(),
-                key: "loudness.target_lufs".to_owned(),
-                found: target.to_string(),
-                used: LoudnessConfig::DEFAULT_TARGET_LUFS.to_string(),
+                key: key.to_owned(),
+                found: found.to_string(),
+                used: default.to_string(),
             });
         }
         return false;
     }
-    if !(LoudnessConfig::MIN_TARGET_LUFS..=LoudnessConfig::MAX_TARGET_LUFS).contains(&target) {
-        let clamped = target.clamp(
-            LoudnessConfig::MIN_TARGET_LUFS,
-            LoudnessConfig::MAX_TARGET_LUFS,
-        );
-        config.loudness.target_lufs = clamped;
+    if !(min..=max).contains(&found) {
+        let clamped = found.clamp(min, max);
+        *value = clamped;
         if report {
             notices.push(Notice::ConfigValueClamped {
                 path: path.to_path_buf(),
-                key: "loudness.target_lufs".to_owned(),
-                found: target.to_string(),
+                key: key.to_owned(),
+                found: found.to_string(),
                 used: clamped.to_string(),
-                min: LoudnessConfig::MIN_TARGET_LUFS.to_string(),
-                max: LoudnessConfig::MAX_TARGET_LUFS.to_string(),
+                min: min.to_string(),
+                max: max.to_string(),
             });
         }
+        return false;
+    }
+    true
+}
+
+/// Bring an integer setting into range, reporting what changed.
+/// Returns whether the file may be saved over.
+fn adjust_i64(
+    value: &mut i64,
+    min: i64,
+    max: i64,
+    key: &str,
+    path: &Path,
+    notices: &mut Vec<Notice>,
+) -> bool {
+    let found = *value;
+    if !(min..=max).contains(&found) {
+        let clamped = found.clamp(min, max);
+        *value = clamped;
+        notices.push(Notice::ConfigValueClamped {
+            path: path.to_path_buf(),
+            key: key.to_owned(),
+            found: found.to_string(),
+            used: clamped.to_string(),
+            min: min.to_string(),
+            max: max.to_string(),
+        });
         return false;
     }
     true
@@ -247,14 +395,19 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_reported_and_known_keys_still_apply() {
-        let (store, notices, dir) =
-            load("future_option = 1\n\n[loudness]\nenabled = false\ntaget_lufs = -14.0\n");
+        let (store, notices, dir) = load(
+            "future_option = 1\n\n[loudness]\nenabled = false\ntaget_lufs = -14.0\n\n[font]\nsize = 14\nfamly = \"Menlo\"\n",
+        );
         assert!(!store.config.loudness.enabled, "the known key applies");
         assert_eq!(
             notices,
             vec![Notice::ConfigUnknownKeys {
                 path: dir.path().join("config.toml"),
-                keys: vec!["future_option".to_owned(), "loudness.taget_lufs".to_owned(),],
+                keys: vec![
+                    "future_option".to_owned(),
+                    "loudness.taget_lufs".to_owned(),
+                    "font.famly".to_owned(),
+                ],
             }]
         );
 
@@ -264,6 +417,7 @@ mod tests {
         let text = fs::read_to_string(dir.path().join("config.toml")).unwrap();
         assert!(text.contains("future_option"), "saved text: {text}");
         assert!(text.contains("taget_lufs"), "saved text: {text}");
+        assert!(text.contains("famly"), "saved text: {text}");
     }
 
     #[test]
@@ -316,5 +470,78 @@ mod tests {
             assert_eq!(store.config.loudness.target_lufs, used);
             assert!(!store.save_allowed, "the written value stays on disk");
         }
+    }
+    #[test]
+    fn font_settings_load_with_defaults_for_missing_keys() {
+        let (store, notices, _dir) = load("[font]\nfamily = \"HackGen\"\n");
+        assert_eq!(notices, Vec::new());
+        assert_eq!(store.config.font.family.as_deref(), Some("HackGen"));
+        assert_eq!(store.config.font.size, FontConfig::DEFAULT_SIZE);
+        assert_eq!(store.config.font.weight, FontConfig::DEFAULT_WEIGHT);
+
+        // An integer size is accepted as a float, and a fractional
+        // size is kept as written.
+        let (store, notices, _dir) = load("[font]\nsize = 13.5\nweight = 400\n");
+        assert_eq!(notices, Vec::new());
+        assert_eq!(store.config.font.family, None);
+        assert_eq!(store.config.font.size, 13.5);
+        assert_eq!(store.config.font.weight, 400);
+    }
+
+    #[test]
+    fn font_size_and_weight_are_clamped_to_the_supported_range() {
+        let (store, notices, dir) = load("[font]\nsize = 20\nweight = 1000\n");
+        assert_eq!(store.config.font.size, FontConfig::MAX_SIZE);
+        assert_eq!(store.config.font.weight, FontConfig::MAX_WEIGHT);
+        assert_eq!(
+            notices,
+            vec![
+                Notice::ConfigValueClamped {
+                    path: dir.path().join("config.toml"),
+                    key: "font.size".to_owned(),
+                    found: "20".to_owned(),
+                    used: "16".to_owned(),
+                    min: "10".to_owned(),
+                    max: "16".to_owned(),
+                },
+                Notice::ConfigValueClamped {
+                    path: dir.path().join("config.toml"),
+                    key: "font.weight".to_owned(),
+                    found: "1000".to_owned(),
+                    used: "900".to_owned(),
+                    min: "100".to_owned(),
+                    max: "900".to_owned(),
+                },
+            ]
+        );
+        assert!(!store.save_allowed, "the written values stay on disk");
+
+        let (store, notices, _dir) = load("[font]\nsize = 8\nweight = 50\n");
+        assert_eq!(store.config.font.size, FontConfig::MIN_SIZE);
+        assert_eq!(store.config.font.weight, FontConfig::MIN_WEIGHT);
+        assert_eq!(notices.len(), 2);
+    }
+
+    #[test]
+    fn non_finite_font_size_falls_back_to_the_default() {
+        let (store, notices, _dir) = load("[font]\nsize = nan\n");
+        assert_eq!(store.config.font.size, FontConfig::DEFAULT_SIZE);
+        assert_eq!(notices.len(), 1);
+        assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
+        assert!(!store.save_allowed);
+    }
+
+    #[test]
+    fn empty_font_family_counts_as_unset() {
+        let (store, notices, _dir) = load("[font]\nfamily = \"  \"\n");
+        assert_eq!(store.config.font.family, None);
+        assert_eq!(notices.len(), 1);
+        assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
+        assert!(!store.save_allowed);
+
+        let (store, notices, _dir) = load("[font]\nfamily = \" Menlo \"\n");
+        assert_eq!(store.config.font.family.as_deref(), Some("Menlo"));
+        assert_eq!(notices, Vec::new());
+        assert!(!store.save_allowed, "the written value stays on disk");
     }
 }
