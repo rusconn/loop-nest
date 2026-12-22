@@ -87,12 +87,20 @@ Two files are yours to touch:
 
 ### config.toml
 
-App-wide settings. There are no settings yet; the file is reserved for future options and is only created once there is something to save.
+App-wide settings. Read at startup; restart LoopNest to apply changes. The file is only created once there is something to save, so create it yourself to change a setting.
 
 | Platform      | Path                                                                  |
 | ------------- | --------------------------------------------------------------------- |
 | macOS / Linux | `$XDG_CONFIG_HOME/loop-nest/config.toml` (`~/.config/...` by default) |
 | Windows       | `%APPDATA%\rusconn\loop-nest\config\config.toml`                      |
+
+Default values:
+
+```toml
+[loudness]
+enabled = true
+target_lufs = -18.0 # clamped to [-30, -6]
+```
 
 ### tracks.json
 

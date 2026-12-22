@@ -67,21 +67,16 @@ pub fn measure_loudness(path: &Path) -> Result<Loudness> {
     })
 }
 
-/// The loudness normalization target, in LUFS. The `ReplayGain`
-/// reference level; game soundtracks measure far louder than this,
-/// so normalization mostly attenuates.
-pub const TARGET_LUFS: f64 = -18.0;
-
 /// The gain multiplier that brings a track measured at `lufs` to
-/// [`TARGET_LUFS`], capped so its sample peak stays at or below
+/// `target_lufs`, capped so its sample peak stays at or below
 /// -1 dBFS. Unity for non-finite measurements (silence, or material
 /// too short to measure).
 #[must_use]
-pub fn normalization_gain(lufs: f64, peak_dbfs: f64) -> f64 {
+pub fn normalization_gain(lufs: f64, peak_dbfs: f64, target_lufs: f64) -> f64 {
     if !lufs.is_finite() {
         return 1.0;
     }
-    let gain_db = (TARGET_LUFS - lufs).min(-1.0 - peak_dbfs);
+    let gain_db = (target_lufs - lufs).min(-1.0 - peak_dbfs);
     10f64.powf(gain_db / 20.0)
 }
 
@@ -240,7 +235,7 @@ mod tests {
     #[test]
     fn gain_brings_loudness_to_target() {
         // -8 LUFS needs -10 dB to reach -18.
-        let gain = normalization_gain(-8.0, -3.0);
+        let gain = normalization_gain(-8.0, -3.0, -18.0);
         assert!((gain - 10f64.powf(-0.5)).abs() < 1e-12);
     }
 
@@ -248,14 +243,22 @@ mod tests {
     fn gain_is_capped_by_peak() {
         // -20 LUFS would take +2 dB, but the -0.5 dBFS peak caps
         // the gain at -0.5 dB.
-        let gain = normalization_gain(-20.0, -0.5);
+        let gain = normalization_gain(-20.0, -0.5, -18.0);
         assert!((gain - 10f64.powf(-0.5 / 20.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn gain_follows_the_target() {
+        // The same -8 LUFS track needs only -6 dB to reach -14.
+        let gain = normalization_gain(-8.0, -3.0, -14.0);
+        assert!((gain - 10f64.powf(-6.0 / 20.0)).abs() < 1e-12);
     }
 
     #[test]
     fn gain_is_unity_for_silence() {
         assert!(
-            (normalization_gain(f64::NEG_INFINITY, f64::NEG_INFINITY) - 1.0).abs() < f64::EPSILON
+            (normalization_gain(f64::NEG_INFINITY, f64::NEG_INFINITY, -18.0) - 1.0).abs()
+                < f64::EPSILON
         );
     }
 }

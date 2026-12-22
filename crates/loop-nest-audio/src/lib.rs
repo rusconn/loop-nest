@@ -12,7 +12,7 @@ mod producer;
 
 pub use error::{Error, Result};
 pub use feeder::Feeder;
-pub use loudness::{Loudness, TARGET_LUFS, measure_loudness, normalization_gain};
+pub use loudness::{Loudness, measure_loudness, normalization_gain};
 pub use player::{HeadlessPlayer, Player};
 pub use probe::{ProbeInfo, fingerprint, probe_file};
 pub use producer::{Chunk, Producer};

@@ -65,6 +65,7 @@ struct PendingMeasurement {
 }
 
 pub struct Controller {
+    config: ConfigStore,
     tracks: TracksStore,
     state: StateStore,
     cache: CacheStore,
@@ -93,9 +94,7 @@ impl Controller {
     #[must_use]
     pub fn start() -> Option<Self> {
         let paths = app_paths()?;
-        // Loaded for its notice; nothing retains the config store
-        // until the app has settings to keep in it.
-        let (_config, config_notice) = ConfigStore::load(paths.config_file);
+        let (config, config_notices) = ConfigStore::load(paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
         let state = StateStore::load(paths.state_file);
         let mut cache = CacheStore::load(paths.cache_file);
@@ -106,11 +105,10 @@ impl Controller {
             cache.cache.fingerprints = state.state.fingerprints.clone();
             cache.cache.loudness = state.state.loudness.clone();
         }
-        let notices = [config_notice, tracks_notice]
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut notices = config_notices;
+        notices.extend(tracks_notice);
         let mut controller = Self {
+            config,
             tracks,
             state,
             cache,
@@ -310,6 +308,18 @@ impl Controller {
         self.tracks.get(&track.id).unwrap_or_default()
     }
 
+    /// The normalization gain a track starts with, or None when
+    /// its loudness still has to be measured first. With
+    /// normalization disabled the gain is unity and nothing is
+    /// measured, cached or not.
+    fn gain_for(&self, record: Option<LoudnessRecord>) -> Option<f64> {
+        let loudness = &self.config.config.loudness;
+        if !loudness.enabled {
+            return Some(1.0);
+        }
+        record.map(|record| normalization_gain(record.lufs, record.peak_dbfs, loudness.target_lufs))
+    }
+
     /// Load the track at `index` and start playing it. The
     /// previous track stops at once. When the track's loudness is
     /// not cached yet, measurement runs on a background thread and
@@ -327,8 +337,8 @@ impl Controller {
         for pending in &mut self.pending_measurements {
             pending.start_when_done = false;
         }
-        if let Some(record) = self.cache.cache.loudness.get(&track.id).copied() {
-            let gain = normalization_gain(record.lufs, record.peak_dbfs);
+        let record = self.cache.cache.loudness.get(&track.id).copied();
+        if let Some(gain) = self.gain_for(record) {
             return self.start_track(index, &track, gain);
         }
         self.retire_player();
@@ -402,6 +412,7 @@ impl Controller {
     /// start playback for the selected track whose measurement
     /// just landed. Returns the load error when that start fails.
     pub fn poll_pending_measurements(&mut self) -> Option<Error> {
+        let target_lufs = self.config.config.loudness.target_lufs;
         let mut start: Option<(usize, Track, f64)> = None;
         let mut cached = false;
         let mut index = 0;
@@ -415,7 +426,7 @@ impl Controller {
                             .cache
                             .loudness
                             .insert(pending.track.id.clone(), record);
-                        normalization_gain(record.lufs, record.peak_dbfs)
+                        normalization_gain(record.lufs, record.peak_dbfs, target_lufs)
                     });
                     if pending.start_when_done
                         && self.current == Some(pending.index)
@@ -843,6 +854,7 @@ mod tests {
 
     fn controller(tracks: TracksStore, state: StateStore) -> Controller {
         Controller {
+            config: ConfigStore::load(PathBuf::from("/nonexistent/config.toml")).0,
             tracks,
             state,
             cache: CacheStore::load(PathBuf::from("/nonexistent/cache.json")),
@@ -868,6 +880,28 @@ mod tests {
             controller.poll_scan();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn gain_for_skips_measurement_when_normalization_is_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
+        let state = StateStore::load(dir.path().join("state.json"));
+        let mut controller = controller(tracks, state);
+        let record = LoudnessRecord {
+            lufs: -8.0,
+            peak_dbfs: -3.0,
+        };
+
+        assert_eq!(controller.gain_for(None), None, "measurement needed");
+        controller.config.config.loudness.enabled = false;
+        assert_eq!(controller.gain_for(None), Some(1.0));
+        assert_eq!(controller.gain_for(Some(record)), Some(1.0));
+
+        controller.config.config.loudness.enabled = true;
+        controller.config.config.loudness.target_lufs = -14.0;
+        let gain = controller.gain_for(Some(record)).unwrap();
+        assert!((gain - 10f64.powf(-6.0 / 20.0)).abs() < 1e-12);
     }
 
     #[test]
