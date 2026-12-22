@@ -61,6 +61,11 @@ run = "cargo run -p loop-nest-audio --bin verify --"
 description = "Regenerate THIRD-PARTY-NOTICES.md from the dependency graph"
 run = "cargo about generate about.hbs -o THIRD-PARTY-NOTICES.md"
 
+[tasks.update-deps]
+description = "Update dependencies and regenerate THIRD-PARTY-NOTICES.md"
+usage = 'arg "[args]..." var=#true help="Arguments passed to cargo update (e.g. -p serde)"'
+run = ["cargo update ${usage_args:-}", { task = "about" }]
+
 [tasks.bundle]
 description = "Build the release binary and assemble LoopNest.app"
 run = "bash scripts/make-bundle.sh"
