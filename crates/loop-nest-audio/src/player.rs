@@ -12,7 +12,7 @@ use std::{
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use loop_nest_core::PlaybackState;
+use loop_nest_core::{PlaybackState, Resampling};
 
 use crate::{
     Error, Result,
@@ -56,10 +56,13 @@ pub(crate) struct Shared {
     /// generations that start in the bypass, so a live pitch
     /// change out of the bypass can adopt it.
     pub(crate) spare: Mutex<Option<(u64, u64, rubato::Async<f32>)>>,
+    /// The resampling kind every resampler of this player is
+    /// built with, spares included.
+    pub(crate) resampling: Resampling,
 }
 
 impl Shared {
-    pub(crate) fn new(gain: f64, rate: f64) -> Self {
+    pub(crate) fn new(gain: f64, rate: f64, resampling: Resampling) -> Self {
         Self {
             queue: Mutex::new(VecDeque::new()),
             queued_frames: AtomicUsize::new(0),
@@ -72,6 +75,7 @@ impl Shared {
             transport_bits: AtomicU32::new(1.0f32.to_bits()),
             rate_bits: AtomicU64::new(rate.to_bits()),
             spare: Mutex::new(None),
+            resampling,
         }
     }
 
@@ -124,6 +128,7 @@ impl Player {
         region: Option<(u64, Option<u64>)>,
         rate: f64,
         gain: f64,
+        resampling: Resampling,
     ) -> Result<Player> {
         let (params, track_id, _info) = probe::probe_track(path)?;
         let feeder = Feeder::open(path, &params, track_id)?;
@@ -134,7 +139,7 @@ impl Player {
             return Err(Error::Format("unknown sample rate".into()));
         }
 
-        let shared = Arc::new(Shared::new(gain, rate));
+        let shared = Arc::new(Shared::new(gain, rate, resampling));
 
         // Output stream at the device's own sample rate; the
         // consumer resamples the file-rate stream to it (and
@@ -172,6 +177,7 @@ impl Player {
             device_sample_rate,
             total_frames,
             gain,
+            resampling,
         );
 
         // Wait until the worker has queued enough for the first
@@ -361,7 +367,7 @@ impl HeadlessPlayer {
         let file_rate = feeder.sample_rate();
         let total_frames = feeder.total_frames();
         let channels = output_channels(feeder.channels());
-        let shared = Arc::new(Shared::new(1.0, rate));
+        let shared = Arc::new(Shared::new(1.0, rate, Resampling::default()));
         let consumer = Consumer::new(
             shared.clone(),
             channels,
@@ -369,6 +375,7 @@ impl HeadlessPlayer {
             device_rate,
             total_frames,
             1.0,
+            Resampling::default(),
         );
         let player = Self {
             shared,
@@ -496,7 +503,7 @@ fn build_spare(producer: &Producer, shared: &Shared, device_rate: u32, generatio
     let feeder = producer.feeder();
     let step = f64::from(feeder.sample_rate()) * shared.rate() / f64::from(device_rate);
     let ratio = 1.0 / step;
-    let resampler = build_resampler(ratio, producer.channels());
+    let resampler = build_resampler(shared.resampling, ratio, producer.channels());
     let mut spare = shared.spare.lock().expect("spare lock");
     *spare = Some((generation, ratio.to_bits(), resampler));
 }

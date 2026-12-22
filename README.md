@@ -107,6 +107,9 @@ target_lufs = -18.0 # clamped to [-30, -6]
 # family = "DejaVu Sans Mono" # Linux
 size = 13.0 # clamped to [10, 16]
 weight = 600 # clamped to [100, 900]
+
+[audio]
+resampling = "linear" # or "sinc" for higher quality at higher CPU cost
 ```
 
 ### tracks.json

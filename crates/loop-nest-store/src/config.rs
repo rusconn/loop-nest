@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use loop_nest_core::Resampling;
 use serde::{Deserialize, Serialize};
 
 use crate::{Notice, fileio};
@@ -26,6 +27,8 @@ pub struct Config {
     pub loudness: LoudnessConfig,
     #[serde(default)]
     pub font: FontConfig,
+    #[serde(default)]
+    pub audio: AudioConfig,
     #[serde(flatten)]
     pub unknown: toml::Table,
 }
@@ -121,6 +124,42 @@ fn default_font_weight() -> i64 {
     FontConfig::DEFAULT_WEIGHT
 }
 
+/// Audio playback settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AudioConfig {
+    /// The resampling used for pitch changes and sample-rate
+    /// conversion: `"linear"` or `"sinc"`. Kept as text so an
+    /// unknown value can be reported and fall back instead of
+    /// failing the whole parse; load normalizes it to a known
+    /// value.
+    #[serde(default = "default_resampling")]
+    pub resampling: String,
+    #[serde(flatten)]
+    pub unknown: toml::Table,
+}
+
+impl AudioConfig {
+    /// The parsed resampling. Load has already normalized the
+    /// text, so this only falls back for a hand-built config.
+    #[must_use]
+    pub fn resampling(&self) -> Resampling {
+        self.resampling.parse().unwrap_or_default()
+    }
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            resampling: default_resampling(),
+            unknown: toml::Table::new(),
+        }
+    }
+}
+
+fn default_resampling() -> String {
+    Resampling::default().as_str().to_owned()
+}
+
 impl ConfigStore {
     #[must_use]
     pub fn load(path: PathBuf) -> (Self, Vec<Notice>) {
@@ -196,6 +235,13 @@ fn unknown_keys(config: &Config) -> Vec<String> {
             .map(|key| format!("loudness.{key}")),
     );
     keys.extend(config.font.unknown.keys().map(|key| format!("font.{key}")));
+    keys.extend(
+        config
+            .audio
+            .unknown
+            .keys()
+            .map(|key| format!("audio.{key}")),
+    );
     keys
 }
 
@@ -233,7 +279,8 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
         notices,
     );
     let family = adjust_family(config, path, notices);
-    target && size && weight && family
+    let resampling = adjust_resampling(config, path, notices);
+    target && size && weight && family && resampling
 }
 
 /// An empty family name names no font, so it counts as unset and
@@ -259,6 +306,22 @@ fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
         return false;
     }
     true
+}
+
+/// An unknown resampling name falls back to the default, the
+/// same way an empty font family counts as unset.
+fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+    if config.audio.resampling.parse::<Resampling>().is_ok() {
+        return true;
+    }
+    notices.push(Notice::ConfigValueInvalid {
+        path: path.to_path_buf(),
+        key: "audio.resampling".to_owned(),
+        found: format!("{:?}", config.audio.resampling),
+        used: Resampling::default().as_str().to_owned(),
+    });
+    config.audio.resampling = default_resampling();
+    false
 }
 
 /// Bring a float setting into range, reporting what changed
@@ -543,5 +606,23 @@ mod tests {
         assert_eq!(store.config.font.family.as_deref(), Some("Menlo"));
         assert_eq!(notices, Vec::new());
         assert!(!store.save_allowed, "the written value stays on disk");
+    }
+
+    #[test]
+    fn resampling_setting_loads_and_unknown_values_fall_back() {
+        let (store, notices, _dir) = load("");
+        assert_eq!(store.config.audio.resampling(), Resampling::Linear);
+        assert_eq!(notices, Vec::new());
+
+        let (store, notices, _dir) = load("[audio]\nresampling = \"sinc\"\n");
+        assert_eq!(store.config.audio.resampling(), Resampling::Sinc);
+        assert_eq!(notices, Vec::new());
+        assert!(store.save_allowed);
+
+        let (store, notices, _dir) = load("[audio]\nresampling = \"cubic\"\n");
+        assert_eq!(store.config.audio.resampling(), Resampling::Linear);
+        assert_eq!(notices.len(), 1);
+        assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
+        assert!(!store.save_allowed);
     }
 }

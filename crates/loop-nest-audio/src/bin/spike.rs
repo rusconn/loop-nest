@@ -21,6 +21,7 @@ use std::{
 use std::mem;
 
 use loop_nest_audio::{Player, probe_file};
+use loop_nest_core::Resampling;
 
 struct Args {
     file: PathBuf,
@@ -152,13 +153,14 @@ fn main() {
     }
 
     let started = Instant::now();
-    let player = match Player::load_and_play(&args.file, region, args.rate, 1.0) {
-        Ok(player) => player,
-        Err(e) => {
-            eprintln!("{e}");
-            process::exit(1);
-        }
-    };
+    let player =
+        match Player::load_and_play(&args.file, region, args.rate, 1.0, Resampling::default()) {
+            Ok(player) => player,
+            Err(e) => {
+                eprintln!("{e}");
+                process::exit(1);
+            }
+        };
     println!(
         "loaded in {:.3}s (device rate {} Hz, playback rate {})",
         started.elapsed().as_secs_f64(),

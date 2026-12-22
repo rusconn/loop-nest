@@ -397,8 +397,13 @@ impl Controller {
         } else {
             settings.volume.as_rate() * gain
         };
-        let player =
-            Player::load_and_play(&track.path, region, settings.pitch.as_rate(), effective)?;
+        let player = Player::load_and_play(
+            &track.path,
+            region,
+            settings.pitch.as_rate(),
+            effective,
+            self.config.config.audio.resampling(),
+        )?;
         self.normalization_gain = gain;
         self.retire_player();
         self.player = Some(player);

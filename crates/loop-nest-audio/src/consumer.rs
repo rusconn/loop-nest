@@ -3,6 +3,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
+use loop_nest_core::Resampling;
 use rubato::{Adjustable, Resampler};
 
 use crate::{
@@ -34,22 +35,39 @@ impl Segment {
     }
 }
 
-pub(crate) fn build_resampler(ratio: f64, channels: usize) -> rubato::Async<f32> {
-    // Linear interpolation: a fraction of a sinc resampler's CPU
-    // cost, with no anti-aliasing filter, so pitching up folds
-    // high frequencies back down.
+pub(crate) fn build_resampler(kind: Resampling, ratio: f64, channels: usize) -> rubato::Async<f32> {
     // The ratio changes at runtime (live pitch): allow it to roam
     // a factor of 4 around the construction ratio, which covers
     // the app's whole pitch range from any starting point.
-    rubato::Async::<f32>::new_poly(
-        ratio,
-        4.0,
-        rubato::PolynomialDegree::Linear,
-        RESAMPLER_CHUNK,
-        channels,
-        rubato::FixedAsync::Input,
-    )
-    .expect("construct resampler")
+    match kind {
+        Resampling::Linear => rubato::Async::<f32>::new_poly(
+            ratio,
+            4.0,
+            rubato::PolynomialDegree::Linear,
+            RESAMPLER_CHUNK,
+            channels,
+            rubato::FixedAsync::Input,
+        )
+        .expect("construct resampler"),
+        Resampling::Sinc => {
+            let params = rubato::SincInterpolationParameters {
+                sinc_len: 128,
+                f_cutoff: Some(0.95),
+                oversampling_factor: 128,
+                interpolation: rubato::SincInterpolationType::Cubic,
+                window: rubato::WindowFunction::BlackmanHarris2,
+            };
+            rubato::Async::<f32>::new_sinc(
+                ratio,
+                4.0,
+                &params,
+                RESAMPLER_CHUNK,
+                channels,
+                rubato::FixedAsync::Input,
+            )
+            .expect("construct resampler")
+        }
+    }
 }
 
 /// The consumer half: lives inside the cpal callback (or in the
@@ -87,6 +105,7 @@ pub(crate) struct Consumer {
     file_rate: u32,
     device_rate: u32,
     total_frames: u64,
+    resampling: Resampling,
     /// Chunk being consumed (copied from in bypass mode, staged
     /// into the resampler otherwise) and its consumed sample offset.
     current: Option<(Chunk, usize)>,
@@ -170,6 +189,7 @@ impl Consumer {
         device_rate: u32,
         total_frames: u64,
         gain: f64,
+        resampling: Resampling,
     ) -> Self {
         Self {
             shared,
@@ -177,6 +197,7 @@ impl Consumer {
             file_rate,
             device_rate,
             total_frames,
+            resampling,
             current: None,
             active_generation: None,
             generation_started: false,
@@ -473,7 +494,7 @@ impl Consumer {
     fn rebuild_resampler(&mut self, ratio: f64) {
         let staged = self.stage_frames();
         let staged_samples: Vec<f32> = self.stage_in[self.stage_in_pos..].to_vec();
-        let resampler = build_resampler(ratio, self.channels);
+        let resampler = build_resampler(self.resampling, ratio, self.channels);
         self.delay_frames = resampler.output_delay().saturating_sub(1);
         self.delay_discard = self.delay_frames;
         self.segments.clear();
@@ -519,7 +540,7 @@ impl Consumer {
         }
         *spare = None;
         drop(spare);
-        build_resampler(ratio, self.channels)
+        build_resampler(self.resampling, ratio, self.channels)
     }
 
     /// Adopt the worker's pre-built resampler for this generation
@@ -543,10 +564,10 @@ impl Consumer {
             }
         };
         let Some(mut resampler) = spare else {
-            return build_resampler(ratio, self.channels);
+            return build_resampler(self.resampling, ratio, self.channels);
         };
         if resampler.set_resample_ratio(ratio, false).is_err() {
-            return build_resampler(ratio, self.channels);
+            return build_resampler(self.resampling, ratio, self.channels);
         }
         resampler
     }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The resampling used for pitch adjustment and sample-rate conversion can be set to `"sinc"` in `config.toml` for higher quality at higher CPU cost (see Settings files in the README)
+
 ### Changed
 
 - Pitch adjustment and sample-rate conversion now use linear interpolation instead of a sinc resampler, roughly halving CPU use while resampling
