@@ -35,20 +35,16 @@ impl Segment {
 }
 
 pub(crate) fn build_resampler(ratio: f64, channels: usize) -> rubato::Async<f32> {
-    let params = rubato::SincInterpolationParameters {
-        sinc_len: 128,
-        f_cutoff: Some(0.95),
-        oversampling_factor: 128,
-        interpolation: rubato::SincInterpolationType::Cubic,
-        window: rubato::WindowFunction::BlackmanHarris2,
-    };
+    // Linear interpolation: a fraction of a sinc resampler's CPU
+    // cost, with no anti-aliasing filter, so pitching up folds
+    // high frequencies back down.
     // The ratio changes at runtime (live pitch): allow it to roam
     // a factor of 4 around the construction ratio, which covers
     // the app's whole pitch range from any starting point.
-    rubato::Async::<f32>::new_sinc(
+    rubato::Async::<f32>::new_poly(
         ratio,
         4.0,
-        &params,
+        rubato::PolynomialDegree::Linear,
         RESAMPLER_CHUNK,
         channels,
         rubato::FixedAsync::Input,
