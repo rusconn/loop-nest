@@ -100,20 +100,42 @@ fn sync_model(model: &Rc<VecModel<TrackRow>>, controller: &Controller) {
 
 /// Transient notices (the snackbar above the player): a new
 /// message replaces the visible one and restarts its timer.
+/// While the pointer hovers over the notice the timer pauses,
+/// so the text can be read at leisure; leaving restarts the
+/// full interval.
 struct Notifier {
     timer: Timer,
+    hovered: Cell<bool>,
 }
 
 impl Notifier {
     fn new() -> Rc<Self> {
         Rc::new(Self {
             timer: Timer::default(),
+            hovered: Cell::new(false),
         })
     }
 
     fn show(&self, window: &AppWindow, text: &str) {
         window.set_notice(text.into());
         window.set_notice_visible(true);
+        if self.hovered.get() {
+            self.timer.stop();
+        } else {
+            self.arm(window);
+        }
+    }
+
+    fn set_hovered(&self, window: &AppWindow, hovered: bool) {
+        self.hovered.set(hovered);
+        if hovered {
+            self.timer.stop();
+        } else if window.get_notice_visible() {
+            self.arm(window);
+        }
+    }
+
+    fn arm(&self, window: &AppWindow) {
         let weak = window.as_weak();
         self.timer
             .start(TimerMode::SingleShot, Duration::from_secs(5), move || {
@@ -695,6 +717,16 @@ fn wire_openers(
         move || {
             if let Some(window) = weak.upgrade() {
                 notifier.dismiss(&window);
+            }
+        }
+    });
+
+    window.on_notice_hover_changed({
+        let notifier = notifier.clone();
+        let weak = window.as_weak();
+        move |hovered| {
+            if let Some(window) = weak.upgrade() {
+                notifier.set_hovered(&window, hovered);
             }
         }
     });

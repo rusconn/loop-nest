@@ -5,6 +5,9 @@ export component Notice inherits Rectangle {
     in property <string> text: "";
     in property <bool> shown: false;
     callback dismissed();
+    // True while the pointer is over the notice: the hide
+    // timer pauses, so the text can be read at leisure.
+    callback hover-changed(bool);
 
     height: notice-label.preferred-height + 16px;
     background: Palette.surface-raised;
@@ -28,6 +31,9 @@ export component Notice inherits Rectangle {
         enabled: root.shown;
         clicked => {
             root.dismissed();
+        }
+        changed has-hover => {
+            root.hover-changed(self.has-hover);
         }
     }
 }

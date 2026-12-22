@@ -99,6 +99,7 @@ export component AppWindow inherits Window {
     callback open-folder();
     callback add-files();
     callback dismiss-notice();
+    callback notice-hover-changed(bool);
 
     // Keyboard steps apply like a slider drag's changed, but
     // persist through the stepped callbacks: a key repeat burst
@@ -271,6 +272,7 @@ export component AppWindow inherits Window {
         text: root.notice;
         shown: root.notice-visible;
         dismissed => { root.dismiss-notice(); }
+        hover-changed(hovered) => { root.notice-hover-changed(hovered); }
     }
 
     if root.drop-hover: DropOverlay { }
