@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
 ### Added
 
 - The resampling used for pitch adjustment and sample-rate conversion can be set to `"sinc"` in `config.toml` for higher quality at higher CPU cost (see Settings files in the README)
