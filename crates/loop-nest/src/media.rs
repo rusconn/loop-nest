@@ -29,6 +29,11 @@ pub(crate) struct Media {
     metadata_track: RefCell<Option<String>>,
     playback: RefCell<Option<PlaybackAnchor>>,
     artwork: platform_media::Artwork,
+    /// Wakes the sync tick after an event, so its schedule
+    /// follows the new state (a measurement to poll, the
+    /// half-second grid) instead of the idle cadence. Set
+    /// once the tick exists, which needs the media first.
+    wake: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 /// The playback state last pushed to the OS, with the position
@@ -57,6 +62,7 @@ impl Media {
             metadata_track: RefCell::new(None),
             playback: RefCell::new(None),
             artwork: platform_media::Artwork::new(),
+            wake: RefCell::new(None),
         })
     }
 
@@ -141,12 +147,20 @@ impl Media {
         }
         // Sync only after actual events. The OS sync runs here
         // too, so the media controls reflect the action at once
-        // instead of at the next 333 ms tick.
+        // instead of at the next tick.
         if handled {
             let controller = controller.borrow();
             sync_transport(window, &controller);
             self.sync(&controller);
+            drop(controller);
+            if let Some(wake) = self.wake.borrow().as_ref() {
+                wake();
+            }
         }
+    }
+
+    pub(crate) fn set_wake(&self, wake: Rc<dyn Fn()>) {
+        *self.wake.borrow_mut() = Some(wake);
     }
 
     /// Push the track's metadata to the OS; how differs by

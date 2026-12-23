@@ -554,8 +554,13 @@ fn worker_loop(
                 }
             }
         } else {
-            // Queue full: sleep until a command or a short timeout.
-            match cmd_rx.recv_timeout(Duration::from_millis(20)) {
+            // Queue full: sleep until a command or a timeout.
+            // Commands wake this at once; the timeout only
+            // bounds how soon a draining queue is refilled, and
+            // the queue holds seconds, so it can be long. While
+            // paused nothing drains, and this is the worker's
+            // only wakeup.
+            match cmd_rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(command) => {
                     if !handle_command(&mut producer, command, &shared, device_rate) {
                         return;

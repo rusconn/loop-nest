@@ -182,8 +182,43 @@ fn apply_open(
 fn sync_transport(window: &AppWindow, controller: &Controller) {
     // While seeking, the seek bar owns the position (and the time
     // readout follows it in the UI); otherwise it tracks playback.
+    // The position is only pushed when the change is visible —
+    // the seek bar moves a pixel, or the readout's second flips —
+    // and at most twice a second of playback: every push
+    // repaints the window in the software renderer, which cost
+    // about 3.5% CPU at three pushes a second while playing
+    // (measured 2026-12-23). The half-second grid also keeps
+    // the bar's steps regular on short tracks, where a pixel is
+    // a fraction of a second. While paused the shown position
+    // stays where it was, so pausing does not make the bar jump
+    // forward to catch up; only a seek or a track change moves
+    // it.
     if !window.get_seeking() {
-        window.set_position(to_f32(controller.position()));
+        let position = controller.position();
+        let duration = controller.duration();
+        let shown = f64::from(window.get_position());
+        // The seek bar's width: the window minus the pill's
+        // padding, buttons and readout, roughly.
+        let scale = window.window().scale_factor();
+        let width = f64::from(window.window().size().to_logical(scale).width);
+        let bar_width = (width - 190.0).max(40.0);
+        let pixel = if duration > 0.0 {
+            duration / bar_width
+        } else {
+            0.0
+        };
+        let moved = (position - shown).abs();
+        let visible = position.round().to_bits() != shown.round().to_bits()
+            || (position * 2.0).floor().to_bits() != (shown * 2.0).floor().to_bits()
+                && moved >= pixel;
+        if moved > 1.0 || to_f32(duration).to_bits() != window.get_duration().to_bits() {
+            window.set_position(to_f32(position));
+        } else if controller.is_playing() && visible {
+            // Push the grid value, not the sampled position, so
+            // each step is the same size; timer and callback
+            // jitter would otherwise vary it.
+            window.set_position(to_f32((position * 2.0).floor() / 2.0));
+        }
     }
     window.set_duration(to_f32(controller.duration()));
     window.set_playing(controller.is_playing());
@@ -206,13 +241,10 @@ fn sync_transport(window: &AppWindow, controller: &Controller) {
 
 /// The periodic sync: transport display, window geometry, and
 /// media controls. While playing, each tick schedules the next
-/// for whichever comes first, the seek bar's cadence or the
-/// moment the displayed second changes, so the seconds
-/// readout changes on its boundary at any pitch instead of
-/// stretching and shrinking with a fixed poll interval. Every
-/// tick updates both the readout and the bar, so a boundary
-/// tick also resets the bar's cadence and the two never redraw
-/// back to back.
+/// for the moment the position crosses its next half-second,
+/// so the seek bar steps and the seconds readout flips on a
+/// regular grid at any pitch instead of stretching and
+/// shrinking with a fixed poll interval.
 struct SyncTick {
     timer: Timer,
     window: Weak<AppWindow>,
@@ -251,16 +283,18 @@ impl SyncTick {
     }
 }
 
-/// How long until the next sync tick. The readout rounds to
-/// the nearest second, so it changes where the position
-/// crosses a half-second; the margin covers the position
-/// advancing in audio-callback steps, so waking just past the
-/// boundary usually reads a position already across it. The
-/// wait is always recomputed from the current position, so a
-/// pitch change cannot leave the tick spinning on a boundary
-/// that moved away.
+/// How long until the next sync tick. While playing the tick
+/// lands just past the position's next half-second boundary:
+/// the readout rounds to the nearest second, so it flips
+/// there, and the seek bar's half-second grid (see
+/// `sync_transport`) steps there too, keeping both regular.
+/// The margin covers the position advancing in audio-callback
+/// steps, so waking just past the boundary usually reads a
+/// position already across it. The wait is always recomputed
+/// from the current position, so a pitch change cannot leave
+/// the tick spinning on a boundary that moved away.
 fn next_sync_delay(controller: &Controller) -> Duration {
-    const BAR_CADENCE: Duration = Duration::from_millis(1000);
+    const IDLE_CADENCE: Duration = Duration::from_secs(1);
     if controller.is_scanning() {
         // Finished tracks join the list in batches; 50ms keeps
         // the growth smooth without redrawing per track.
@@ -272,14 +306,14 @@ fn next_sync_delay(controller: &Controller) -> Duration {
         return Duration::from_millis(10);
     }
     if !controller.is_playing() {
-        return BAR_CADENCE;
+        return IDLE_CADENCE;
     }
     let rate = f64::from(controller.current_settings().pitch.get()) / 100.0;
     let position = controller.position();
-    let boundary = (position + 0.5).floor() + 0.5;
+    let boundary = (position * 2.0).floor().mul_add(0.5, 0.5);
     let boundary_wait =
         Duration::from_secs_f64((boundary - position) / rate) + Duration::from_millis(12);
-    boundary_wait.min(BAR_CADENCE).max(Duration::from_millis(5))
+    boundary_wait.max(Duration::from_millis(5))
 }
 
 // The list's scrollbar fades out shortly after scrolling stops.
@@ -597,6 +631,7 @@ fn wire_search(
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     notifier: &Rc<Notifier>,
+    tick: &Rc<SyncTick>,
 ) {
     window.on_search_edited({
         let controller = controller.clone();
@@ -653,6 +688,7 @@ fn wire_search(
     window.on_search_accepted({
         let controller = controller.clone();
         let notifier = notifier.clone();
+        let tick = tick.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -665,6 +701,7 @@ fn wire_search(
                 notifier.show(&window, &error.to_string());
             }
             sync_transport(&window, &controller.borrow());
+            tick.run();
         }
     });
 }
@@ -674,10 +711,12 @@ fn wire_openers(
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     notifier: &Rc<Notifier>,
+    tick: &Rc<SyncTick>,
 ) {
     window.on_open_folder({
         let controller = controller.clone();
         let model = model.clone();
+        let tick = tick.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -689,12 +728,14 @@ fn wire_openers(
             apply_open(&window, &controller, &model, |controller| {
                 controller.open_paths(&folders);
             });
+            tick.run();
         }
     });
 
     window.on_add_files({
         let controller = controller.clone();
         let model = model.clone();
+        let tick = tick.clone();
         let weak = window.as_weak();
         move || {
             let Some(window) = weak.upgrade() else {
@@ -709,6 +750,7 @@ fn wire_openers(
             apply_open(&window, &controller, &model, |controller| {
                 controller.open_paths(&files);
             });
+            tick.run();
         }
     });
 
@@ -743,6 +785,7 @@ fn wire_drop(
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     restorer: &geometry::PositionRestorer,
+    tick: &Rc<SyncTick>,
 ) {
     use slint::winit_030::{
         EventResult, WinitWindowAccessor,
@@ -766,6 +809,7 @@ fn wire_drop(
         let model = model.clone();
         let restorer = restorer.clone();
         let themed = themed.clone();
+        let tick = tick.clone();
         move |window, event| {
             // The filter runs before the event is handled (and
             // before the first frame is presented), with the
@@ -828,6 +872,7 @@ fn wire_drop(
                     let controller = controller.clone();
                     let model = model.clone();
                     let weak = weak.clone();
+                    let tick = tick.clone();
                     timer.start(
                         TimerMode::SingleShot,
                         Duration::from_millis(100),
@@ -840,6 +885,7 @@ fn wire_drop(
                                 apply_open(&window, &controller, &model, |controller| {
                                     controller.open_paths(&paths);
                                 });
+                                tick.run();
                             }
                         },
                     );
@@ -913,15 +959,19 @@ fn main() -> Result<(), slint::PlatformError> {
         notifier: notifier.clone(),
     });
 
+    {
+        let wake_tick = tick.clone();
+        tick.media.set_wake(Rc::new(move || wake_tick.run()));
+    }
     wire_transport(&window, &controller, &notifier, &tick);
 
     wire_settings(&window, &controller, &notifier);
 
-    wire_openers(&window, &controller, &model, &notifier);
+    wire_openers(&window, &controller, &model, &notifier, &tick);
 
-    wire_search(&window, &controller, &model, &notifier);
+    wire_search(&window, &controller, &model, &notifier, &tick);
 
-    wire_drop(&window, &controller, &model, &restorer);
+    wire_drop(&window, &controller, &model, &restorer, &tick);
 
     tick.run();
 
