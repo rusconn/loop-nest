@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A setting with a value of the wrong type in `config.toml` (such as `weight = 600.0`) now falls back to its default with a notice naming the key, instead of discarding every setting
 - Idle CPU use is much lower: media-control events wake the app instead of being polled every 10 ms
+- CPU use while playing with the window visible is lower: the seek bar and time readout repaint only when their display actually changes
 
 ## [0.13.0] - 2026-12-22
 
