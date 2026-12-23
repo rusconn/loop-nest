@@ -211,85 +211,72 @@ impl ConfigStore {
 fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> (Config, bool) {
     let mut config = Config::default();
     let mut typed = true;
+    let mut take = Take {
+        path,
+        notices,
+        typed: &mut typed,
+    };
 
-    let mut loudness = take_table(&mut table, "loudness", path, notices, &mut typed);
-    if let Some(value) = loudness.remove("enabled") {
-        if let Some(enabled) = value.as_bool() {
-            config.loudness.enabled = enabled;
-        } else {
-            invalid(path, "loudness.enabled", &value, "true", notices);
-            typed = false;
-        }
+    let mut loudness = take.table(&mut table, "loudness");
+    if let Some(enabled) = take.value(
+        &mut loudness,
+        "enabled",
+        "loudness.enabled",
+        "true",
+        toml::Value::as_bool,
+    ) {
+        config.loudness.enabled = enabled;
     }
-    if let Some(value) = loudness.remove("target_lufs") {
-        if let Some(target) = as_f64(&value) {
-            config.loudness.target_lufs = target;
-        } else {
-            invalid(
-                path,
-                "loudness.target_lufs",
-                &value,
-                &LoudnessConfig::DEFAULT_TARGET_LUFS.to_string(),
-                notices,
-            );
-            typed = false;
-        }
+    if let Some(target) = take.value(
+        &mut loudness,
+        "target_lufs",
+        "loudness.target_lufs",
+        &LoudnessConfig::DEFAULT_TARGET_LUFS.to_string(),
+        as_f64,
+    ) {
+        config.loudness.target_lufs = target;
     }
     config.loudness.unknown = loudness;
 
-    let mut font = take_table(&mut table, "font", path, notices, &mut typed);
-    if let Some(value) = font.remove("family") {
-        if let Some(family) = value.as_str() {
-            config.font.family = Some(family.to_owned());
-        } else {
-            invalid(path, "font.family", &value, "the platform default", notices);
-            typed = false;
-        }
+    let mut font = take.table(&mut table, "font");
+    if let Some(family) = take.value(
+        &mut font,
+        "family",
+        "font.family",
+        "the platform default",
+        |v| v.as_str().map(str::to_owned),
+    ) {
+        config.font.family = Some(family);
     }
-    if let Some(value) = font.remove("size") {
-        if let Some(size) = as_f64(&value) {
-            config.font.size = size;
-        } else {
-            invalid(
-                path,
-                "font.size",
-                &value,
-                &FontConfig::DEFAULT_SIZE.to_string(),
-                notices,
-            );
-            typed = false;
-        }
+    if let Some(size) = take.value(
+        &mut font,
+        "size",
+        "font.size",
+        &FontConfig::DEFAULT_SIZE.to_string(),
+        as_f64,
+    ) {
+        config.font.size = size;
     }
-    if let Some(value) = font.remove("weight") {
-        if let Some(weight) = value.as_integer() {
-            config.font.weight = weight;
-        } else {
-            invalid(
-                path,
-                "font.weight",
-                &value,
-                &FontConfig::DEFAULT_WEIGHT.to_string(),
-                notices,
-            );
-            typed = false;
-        }
+    if let Some(weight) = take.value(
+        &mut font,
+        "weight",
+        "font.weight",
+        &FontConfig::DEFAULT_WEIGHT.to_string(),
+        toml::Value::as_integer,
+    ) {
+        config.font.weight = weight;
     }
     config.font.unknown = font;
 
-    let mut audio = take_table(&mut table, "audio", path, notices, &mut typed);
-    if let Some(value) = audio.remove("resampling") {
-        if let Some(resampling) = value.as_str() {
-            resampling.clone_into(&mut config.audio.resampling);
-        } else {
-            invalid(
-                path,
-                "audio.resampling",
-                &value,
-                Resampling::default().as_str(),
-                notices,
-            );
-            typed = false;
-        }
+    let mut audio = take.table(&mut table, "audio");
+    if let Some(resampling) = take.value(
+        &mut audio,
+        "resampling",
+        "audio.resampling",
+        Resampling::default().as_str(),
+        |v| v.as_str().map(str::to_owned),
+    ) {
+        config.audio.resampling = resampling;
     }
     config.audio.unknown = audio;
 
@@ -297,23 +284,48 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> (C
     (config, typed)
 }
 
-/// Take a known table out of the top level. A non-table value
-/// under its name is reported and the defaults apply.
-fn take_table(
-    table: &mut toml::Table,
-    name: &str,
-    path: &Path,
-    notices: &mut Vec<Notice>,
-    typed: &mut bool,
-) -> toml::Table {
-    match table.remove(name) {
-        Some(toml::Value::Table(inner)) => inner,
-        Some(value) => {
-            invalid(path, name, &value, "the defaults", notices);
-            *typed = false;
-            toml::Table::new()
+/// The extraction context: where notices go, and whether every
+/// known value so far had the right type.
+struct Take<'a> {
+    path: &'a Path,
+    notices: &'a mut Vec<Notice>,
+    typed: &'a mut bool,
+}
+
+impl Take<'_> {
+    /// Take a known table out of the top level. A non-table
+    /// value under its name is reported and the defaults apply.
+    fn table(&mut self, table: &mut toml::Table, name: &str) -> toml::Table {
+        match table.remove(name) {
+            Some(toml::Value::Table(inner)) => inner,
+            Some(value) => {
+                invalid(self.path, name, &value, "the defaults", self.notices);
+                *self.typed = false;
+                toml::Table::new()
+            }
+            None => toml::Table::new(),
         }
-        None => toml::Table::new(),
+    }
+
+    /// Take one known setting out of its table, converting it
+    /// to its type. A value the conversion rejects is reported
+    /// (naming what is used instead) and yields None, leaving
+    /// the default in place.
+    fn value<T>(
+        &mut self,
+        table: &mut toml::Table,
+        key: &str,
+        dotted: &str,
+        used: &str,
+        convert: impl Fn(&toml::Value) -> Option<T>,
+    ) -> Option<T> {
+        let value = table.remove(key)?;
+        let converted = convert(&value);
+        if converted.is_none() {
+            invalid(self.path, dotted, &value, used, self.notices);
+            *self.typed = false;
+        }
+        converted
     }
 }
 
