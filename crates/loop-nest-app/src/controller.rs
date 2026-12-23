@@ -2,7 +2,6 @@
 //! current playback, driven by the GUI.
 
 use std::{
-    collections::VecDeque,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, TryRecvError, channel},
     thread,
@@ -16,26 +15,9 @@ use loop_nest_store::{
 };
 
 use crate::{
-    library::{ScanEvent, expand_paths, scan_files},
-    search,
+    library::{Library, OpenOutcome},
     settings::{SaveTarget, SettingsEditor},
 };
-
-/// A library registration running on a background thread.
-/// Finished tracks stream in and join the library at once;
-/// the persisted library is rewritten only when the job
-/// completes, so quitting midway keeps the previous one.
-/// A replacing registration drops the running one (the thread
-/// notices its receiver is gone and stops) and any queued
-/// additions; an appending registration queues behind the
-/// running one instead, so it cannot truncate a restore or a
-/// replacement already in flight.
-struct PendingScan {
-    receiver: Receiver<ScanEvent>,
-    /// Files that failed to load in this job, reported when it
-    /// completes.
-    skipped: usize,
-}
 
 /// A loudness measurement running on a background thread for a
 /// track selected before its loudness was cached. Playback of the
@@ -54,18 +36,12 @@ pub struct Controller {
     state: StateStore,
     cache: CacheStore,
     notices: Vec<Notice>,
-    library: Vec<Track>,
-    skipped: Vec<PathBuf>,
-    query: String,
-    visible: Vec<usize>,
+    library: Library,
     current: Option<usize>,
     player: Option<Player>,
     /// The current track's loudness normalization gain, multiplied
     /// into every volume applied to the player.
     normalization_gain: f64,
-    pending_scan: Option<PendingScan>,
-    /// Appending registrations waiting for the running one.
-    queued_scans: VecDeque<Vec<PathBuf>>,
     pending_measurements: Vec<PendingMeasurement>,
     muted: bool,
     settings: SettingsEditor,
@@ -96,15 +72,10 @@ impl Controller {
             state,
             cache,
             notices,
-            library: Vec::new(),
-            skipped: Vec::new(),
-            query: String::new(),
-            visible: Vec::new(),
+            library: Library::default(),
             current: None,
             player: None,
             normalization_gain: 1.0,
-            pending_scan: None,
-            queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
             settings: SettingsEditor::default(),
@@ -119,7 +90,8 @@ impl Controller {
                 controller.open_folder(&folder);
             }
         } else {
-            controller.start_scan(stored, true);
+            let fingerprints = controller.cache.cache.fingerprints.clone();
+            controller.library.restore(stored, fingerprints);
         }
         Some(controller)
     }
@@ -137,36 +109,29 @@ impl Controller {
 
     #[must_use]
     pub fn tracks(&self) -> &[Track] {
-        &self.library
+        self.library.tracks()
     }
 
     /// The library indices the list shows: every track, or only
     /// the ones matching the search query, in library order.
     #[must_use]
     pub fn visible(&self) -> &[usize] {
-        &self.visible
+        self.library.visible()
     }
 
-    /// Set the search query and refilter the library. The query
-    /// is session state: it is never persisted, and it is
-    /// reapplied as-is when the library changes.
+    /// Set the search query and refilter the library.
     pub fn set_query(&mut self, query: &str) {
-        query.clone_into(&mut self.query);
-        self.refresh_visible();
+        self.library.set_query(query);
     }
 
     #[must_use]
     pub fn is_filtering(&self) -> bool {
-        search::is_active(&self.query)
-    }
-
-    fn refresh_visible(&mut self) {
-        self.visible = search::filter_indices(&self.library, &self.query);
+        self.library.is_filtering()
     }
 
     #[must_use]
     pub fn skipped(&self) -> &[PathBuf] {
-        &self.skipped
+        self.library.skipped()
     }
 
     #[must_use]
@@ -179,115 +144,54 @@ impl Controller {
         self.current
     }
 
-    /// Open dropped or picked paths as one registration job:
-    /// the paths expand in place (a folder contributes its
-    /// tracks where it stands, a file itself), duplicates keep
-    /// their first position, and nothing is selected or played.
-    /// When any path is a folder the job replaces the library:
-    /// the list clears and playback stops at once, and the
-    /// finished tracks stream in. Files alone append to the
-    /// library, skipping ones already registered.
+    /// Open dropped or picked paths as one registration job;
+    /// see `Library::open_paths`. A replacing job also stops
+    /// playback and clears the selection at once.
     pub fn open_paths(&mut self, paths: &[PathBuf]) {
-        let replace = paths.iter().any(|path| path.is_dir());
-        self.start_scan(paths.to_vec(), replace);
+        let outcome = self
+            .library
+            .open_paths(paths, || self.cache.cache.fingerprints.clone());
+        self.on_open(outcome);
     }
 
-    /// Scan a folder as the library, replacing what was registered.
-    pub fn open_folder(&mut self, root: &Path) {
-        self.start_scan(vec![root.to_path_buf()], true);
-    }
-
-    fn start_scan(&mut self, paths: Vec<PathBuf>, replace: bool) {
-        if !replace && self.pending_scan.is_some() {
-            self.queued_scans.push_back(paths);
-            return;
-        }
-        if replace {
-            self.queued_scans.clear();
-            self.library.clear();
-            self.skipped.clear();
+    fn on_open(&mut self, outcome: OpenOutcome) {
+        if let OpenOutcome::Started { replace: true } = outcome {
             self.current = None;
             self.retire_player();
             for pending in &mut self.pending_measurements {
                 pending.start_when_done = false;
             }
-            self.refresh_visible();
         }
+    }
+
+    /// Scan a folder as the library, replacing what was
+    /// registered.
+    pub fn open_folder(&mut self, root: &Path) {
         let fingerprints = self.cache.cache.fingerprints.clone();
-        let (sender, receiver) = channel();
-        // Expansion (walking folders) can itself be slow on a
-        // cold disk, so it runs on the job thread too.
-        thread::spawn(move || {
-            let files = expand_paths(&paths);
-            scan_files(files, fingerprints, &sender);
-        });
-        self.pending_scan = Some(PendingScan {
-            receiver,
-            skipped: 0,
-        });
+        let outcome = self.library.open_folder(root, fingerprints);
+        self.on_open(outcome);
     }
 
     /// Whether a registration job is still streaming tracks in.
     #[must_use]
     pub fn is_scanning(&self) -> bool {
-        self.pending_scan.is_some() || !self.queued_scans.is_empty()
+        self.library.is_scanning()
     }
 
     /// Take in whatever the registration job has finished.
     /// Returns whether the library changed, and, when the job
     /// completes, how many of its files could not be loaded.
     pub fn poll_scan(&mut self) -> (bool, Option<usize>) {
-        let Some(scan) = &mut self.pending_scan else {
-            return (false, None);
-        };
-        let mut changed = false;
-        let mut completed = None;
-        loop {
-            match scan.receiver.try_recv() {
-                Ok(ScanEvent::Track(track, update)) => {
-                    if let Some((key, record)) = update {
-                        self.cache.cache.fingerprints.insert(key, record);
-                    }
-                    if !self.library.iter().any(|known| known.path == track.path) {
-                        self.library.push(track);
-                        changed = true;
-                    }
-                }
-                Ok(ScanEvent::Skipped(path)) => {
-                    scan.skipped += 1;
-                    self.skipped.push(path);
-                }
-                // Done, or the thread died without it: either
-                // way the job is over.
-                Ok(ScanEvent::Done) | Err(TryRecvError::Disconnected) => {
-                    completed = Some(scan.skipped);
-                    break;
-                }
-                Err(TryRecvError::Empty) => break,
-            }
+        let outcome = self.library.poll(|| self.cache.cache.fingerprints.clone());
+        for (key, record) in outcome.fingerprint_updates {
+            self.cache.cache.fingerprints.insert(key, record);
         }
-        if completed.is_some() {
-            self.pending_scan = None;
+        if let Some(paths) = outcome.persist_paths {
             self.cache.save();
-            self.sync_library_state();
-            if let Some(paths) = self.queued_scans.pop_front() {
-                self.start_scan(paths, false);
-            }
+            self.state.state.library = paths;
+            self.state.save();
         }
-        if changed {
-            self.refresh_visible();
-        }
-        (changed, completed)
-    }
-
-    /// Persist the library's track paths in the state file.
-    fn sync_library_state(&mut self) {
-        self.state.state.library = self
-            .library
-            .iter()
-            .map(|track| track.path.clone())
-            .collect();
-        self.state.save();
+        (outcome.changed, outcome.completed)
     }
 
     /// The settings a track plays with: its own entry when it has
@@ -465,10 +369,10 @@ impl Controller {
             // Selected but not loaded: its pending start was
             // cancelled and the measurement has since landed.
             self.select(current)
-        } else if self.visible.is_empty() {
-            Ok(())
+        } else if let Some(&first) = self.library.visible().first() {
+            self.select(first)
         } else {
-            self.select(self.visible[0])
+            Ok(())
         }
     }
 
@@ -518,7 +422,7 @@ impl Controller {
     ///
     /// Returns the audio engine's error when the file cannot be loaded.
     pub fn next_track(&mut self) -> Result<(), Error> {
-        match self.neighbor_index(true) {
+        match self.library.neighbor(self.current, true) {
             Some(index) => self.select(index),
             None => Ok(()),
         }
@@ -530,45 +434,10 @@ impl Controller {
     ///
     /// Returns the audio engine's error when the file cannot be loaded.
     pub fn previous_track(&mut self) -> Result<(), Error> {
-        match self.neighbor_index(false) {
+        match self.library.neighbor(self.current, false) {
             Some(index) => self.select(index),
             None => Ok(()),
         }
-    }
-
-    /// The next (or previous) track to play, stepping within the
-    /// visible tracks and wrapping at their ends. When the
-    /// current track is filtered out, its place in the library's
-    /// order still anchors the step: the nearest visible track
-    /// in that direction is next.
-    fn neighbor_index(&self, forward: bool) -> Option<usize> {
-        let visible = &self.visible;
-        let len = visible.len();
-        if len == 0 {
-            return None;
-        }
-        let Some(current) = self.current else {
-            return Some(if forward {
-                visible[0]
-            } else {
-                visible[len - 1]
-            });
-        };
-        if let Ok(position) = visible.binary_search(&current) {
-            return Some(if forward {
-                visible[(position + 1) % len]
-            } else {
-                visible[(position + len - 1) % len]
-            });
-        }
-        let partition = visible.partition_point(|index| *index < current);
-        Some(if forward {
-            visible[partition % len]
-        } else if partition == 0 {
-            visible[len - 1]
-        } else {
-            visible[partition - 1]
-        })
     }
 
     /// The settings in effect now: the current track's, or the
@@ -795,15 +664,10 @@ mod tests {
             state,
             cache: CacheStore::load(PathBuf::from("/nonexistent/cache.json")),
             notices: Vec::new(),
-            library: vec![track("0123456789abcdef")],
-            skipped: Vec::new(),
-            query: String::new(),
-            visible: vec![0],
+            library: Library::from_tracks(vec![track("0123456789abcdef")]),
             current: None,
             player: None,
             normalization_gain: 1.0,
-            pending_scan: None,
-            queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
             settings: SettingsEditor::default(),
@@ -847,7 +711,7 @@ mod tests {
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
         let state = StateStore::load(dir.path().join("state.json"));
         let mut controller = controller(tracks, state);
-        controller.library.clear();
+        controller.library = Library::default();
 
         // Dropped files register just themselves, streaming in.
         controller.open_paths(&[dir.path().join("song.ogg"), dir.path().join("other.ogg")]);
@@ -870,61 +734,6 @@ mod tests {
         drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
         assert_eq!(controller.state.state.library.len(), 2);
-    }
-
-    #[test]
-    fn neighbor_index_wraps_both_ways() {
-        let dir = tempfile::tempdir().unwrap();
-        let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
-        controller.library.push(track("aaaaaaaaaaaaaaaa"));
-        controller.library.push(track("bbbbbbbbbbbbbbbb"));
-        controller.refresh_visible();
-        assert_eq!(controller.library.len(), 3);
-
-        assert_eq!(controller.neighbor_index(true), Some(0));
-        assert_eq!(controller.neighbor_index(false), Some(2));
-        controller.current = Some(0);
-        assert_eq!(controller.neighbor_index(true), Some(1));
-        assert_eq!(controller.neighbor_index(false), Some(2));
-        controller.current = Some(2);
-        assert_eq!(controller.neighbor_index(true), Some(0));
-        assert_eq!(controller.neighbor_index(false), Some(1));
-
-        controller.library.clear();
-        controller.refresh_visible();
-        assert_eq!(controller.neighbor_index(true), None);
-        assert_eq!(controller.neighbor_index(false), None);
-    }
-
-    #[test]
-    fn neighbor_index_steps_within_the_filter() {
-        let dir = tempfile::tempdir().unwrap();
-        let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
-        controller.library.push(track("aaaaaaaaaaaaaaaa"));
-        controller.library.push(track("bbbbbbbbbbbbbbbb"));
-        // Only the middle track stays visible.
-        controller.visible = vec![1];
-
-        // From a visible track, both directions wrap onto itself.
-        controller.current = Some(1);
-        assert_eq!(controller.neighbor_index(true), Some(1));
-        assert_eq!(controller.neighbor_index(false), Some(1));
-        // From a filtered-out track, the step lands on the nearest
-        // visible track in that direction.
-        controller.current = Some(0);
-        assert_eq!(controller.neighbor_index(true), Some(1));
-        assert_eq!(controller.neighbor_index(false), Some(1));
-        controller.current = Some(2);
-        assert_eq!(controller.neighbor_index(true), Some(1));
-        assert_eq!(controller.neighbor_index(false), Some(1));
-        // With nothing current, the ends of the visible list.
-        controller.current = None;
-        assert_eq!(controller.neighbor_index(true), Some(1));
-        assert_eq!(controller.neighbor_index(false), Some(1));
     }
 
     #[test]
@@ -962,8 +771,8 @@ mod tests {
         let (tracks, _) = TracksStore::load(tracks_path.clone());
         let state = StateStore::load(dir.path().join("state.json"));
         let mut controller = controller(tracks, state);
-        controller.library.push(track("fedcba9876543210"));
-        controller.visible = vec![0, 1];
+        controller.library =
+            Library::from_tracks(vec![track("0123456789abcdef"), track("fedcba9876543210")]);
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
         // The selection moves on before the debounced save fires.
@@ -1019,8 +828,8 @@ mod tests {
         let (tracks, _) = TracksStore::load(tracks_path.clone());
         let state = StateStore::load(dir.path().join("state.json"));
         let mut controller = controller(tracks, state);
-        controller.library.push(track("fedcba9876543210"));
-        controller.visible = vec![0, 1];
+        controller.library =
+            Library::from_tracks(vec![track("0123456789abcdef"), track("fedcba9876543210")]);
         controller.current = Some(0);
         let target = controller.save_target().unwrap();
         controller.defer_volume(target, Volume::new(60));

@@ -8,14 +8,17 @@
 //! to merge.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
-    sync::mpsc::Sender,
+    sync::mpsc::{Receiver, Sender, TryRecvError, channel},
+    thread,
 };
 
 use loop_nest_core::{LoopRegion, Track, TrackMetadata};
 use loop_nest_store::{FingerprintRecord, modified_nanos};
+
+use crate::search;
 
 /// One registration result, in the order the files were
 /// processed.
@@ -284,5 +287,319 @@ mod tests {
         assert_eq!(names, ["b.ogg", "c.ogg"]);
         assert_eq!(skipped.len(), 1);
         assert!(skipped[0].ends_with("missing.ogg"));
+    }
+    use loop_nest_core::TrackMetadata;
+
+    fn track(id: &str) -> Track {
+        Track {
+            path: PathBuf::from("/music/song.ogg"),
+            id: id.to_owned(),
+            metadata: TrackMetadata::default(),
+            samples: 44_100,
+            sample_rate: 44_100,
+            channels: 2,
+            loop_region: None,
+        }
+    }
+
+    fn library() -> Library {
+        Library::from_tracks(vec![
+            track("0123456789abcdef"),
+            track("aaaaaaaaaaaaaaaa"),
+            track("bbbbbbbbbbbbbbbb"),
+        ])
+    }
+
+    #[test]
+    fn neighbor_wraps_both_ways() {
+        let mut library = library();
+        assert_eq!(library.neighbor(None, true), Some(0));
+        assert_eq!(library.neighbor(None, false), Some(2));
+        assert_eq!(library.neighbor(Some(0), true), Some(1));
+        assert_eq!(library.neighbor(Some(0), false), Some(2));
+        assert_eq!(library.neighbor(Some(2), true), Some(0));
+        assert_eq!(library.neighbor(Some(2), false), Some(1));
+
+        library.tracks.clear();
+        library.refresh_visible();
+        assert_eq!(library.neighbor(None, true), None);
+        assert_eq!(library.neighbor(None, false), None);
+    }
+
+    #[test]
+    fn neighbor_steps_within_the_filter() {
+        let mut library = library();
+        // Only the middle track stays visible.
+        library.visible = vec![1];
+
+        // From a visible track, both directions wrap onto itself.
+        assert_eq!(library.neighbor(Some(1), true), Some(1));
+        assert_eq!(library.neighbor(Some(1), false), Some(1));
+        // From a filtered-out track, the step lands on the
+        // nearest visible track in that direction.
+        assert_eq!(library.neighbor(Some(0), true), Some(1));
+        assert_eq!(library.neighbor(Some(0), false), Some(1));
+        assert_eq!(library.neighbor(Some(2), true), Some(1));
+        assert_eq!(library.neighbor(Some(2), false), Some(1));
+        // With nothing current, the ends of the visible list.
+        assert_eq!(library.neighbor(None, true), Some(1));
+        assert_eq!(library.neighbor(None, false), Some(1));
+    }
+}
+
+/// What a registration poll produced, for the caller to apply
+/// to the caches and the persisted state.
+pub(crate) struct PollOutcome {
+    /// The track list changed.
+    pub changed: bool,
+    /// The job completed, with how many of its files could not
+    /// be loaded.
+    pub completed: Option<usize>,
+    /// Fingerprint cache entries computed by this batch.
+    pub fingerprint_updates: Vec<(String, FingerprintRecord)>,
+    /// On completion, the library's track paths to persist.
+    pub persist_paths: Option<Vec<PathBuf>>,
+}
+
+/// Whether an open started a registration job or queued behind
+/// the running one.
+#[derive(Clone, Copy)]
+pub(crate) enum OpenOutcome {
+    Queued,
+    Started { replace: bool },
+}
+
+/// A library registration running on a background thread.
+/// Finished tracks stream in and join the library at once;
+/// the persisted library is rewritten only when the job
+/// completes, so quitting midway keeps the previous one.
+/// A replacing registration drops the running one (the thread
+/// notices its receiver is gone and stops) and any queued
+/// additions; an appending registration queues behind the
+/// running one instead, so it cannot truncate a restore or a
+/// replacement already in flight.
+struct PendingScan {
+    receiver: Receiver<ScanEvent>,
+    /// Files that failed to load in this job, reported when it
+    /// completes.
+    skipped: usize,
+}
+
+/// The registered tracks, the search filter over them, and the
+/// registration jobs that fill them.
+#[derive(Default)]
+pub(crate) struct Library {
+    tracks: Vec<Track>,
+    skipped: Vec<PathBuf>,
+    query: String,
+    visible: Vec<usize>,
+    pending: Option<PendingScan>,
+    /// Appending registrations waiting for the running one.
+    queued: VecDeque<Vec<PathBuf>>,
+}
+
+impl Library {
+    #[cfg(test)]
+    pub(crate) fn from_tracks(tracks: Vec<Track>) -> Self {
+        let mut library = Self {
+            tracks,
+            ..Self::default()
+        };
+        library.refresh_visible();
+        library
+    }
+
+    pub(crate) fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<&Track> {
+        self.tracks.get(index)
+    }
+
+    /// The library indices the list shows: every track, or only
+    /// the ones matching the search query, in library order.
+    pub(crate) fn visible(&self) -> &[usize] {
+        &self.visible
+    }
+
+    pub(crate) fn skipped(&self) -> &[PathBuf] {
+        &self.skipped
+    }
+
+    /// Set the search query and refilter. The query is session
+    /// state: it is never persisted, and it is reapplied as-is
+    /// when the library changes.
+    pub(crate) fn set_query(&mut self, query: &str) {
+        query.clone_into(&mut self.query);
+        self.refresh_visible();
+    }
+
+    pub(crate) fn is_filtering(&self) -> bool {
+        search::is_active(&self.query)
+    }
+
+    fn refresh_visible(&mut self) {
+        self.visible = search::filter_indices(&self.tracks, &self.query);
+    }
+
+    /// The next (or previous) track to play, stepping within
+    /// the visible tracks and wrapping at their ends. When the
+    /// current track is filtered out, its place in the
+    /// library's order still anchors the step: the nearest
+    /// visible track in that direction is next.
+    pub(crate) fn neighbor(&self, current: Option<usize>, forward: bool) -> Option<usize> {
+        let visible = &self.visible;
+        let len = visible.len();
+        if len == 0 {
+            return None;
+        }
+        let Some(current) = current else {
+            return Some(if forward {
+                visible[0]
+            } else {
+                visible[len - 1]
+            });
+        };
+        if let Ok(position) = visible.binary_search(&current) {
+            return Some(if forward {
+                visible[(position + 1) % len]
+            } else {
+                visible[(position + len - 1) % len]
+            });
+        }
+        let partition = visible.partition_point(|index| *index < current);
+        Some(if forward {
+            visible[partition % len]
+        } else if partition == 0 {
+            visible[len - 1]
+        } else {
+            visible[partition - 1]
+        })
+    }
+
+    /// Open dropped or picked paths as one registration job:
+    /// the paths expand in place (a folder contributes its
+    /// tracks where it stands, a file itself), duplicates keep
+    /// their first position, and nothing is selected or
+    /// played. When any path is a folder the job replaces the
+    /// library: the list clears at once and the finished
+    /// tracks stream in. Files alone append to the library,
+    /// skipping ones already registered. The fingerprint
+    /// snapshot is taken only when a job actually starts.
+    pub(crate) fn open_paths(
+        &mut self,
+        paths: &[PathBuf],
+        fingerprints: impl FnOnce() -> BTreeMap<String, FingerprintRecord>,
+    ) -> OpenOutcome {
+        let replace = paths.iter().any(|path| path.is_dir());
+        self.start(paths.to_vec(), replace, fingerprints)
+    }
+
+    /// Scan a folder as the library, replacing what was
+    /// registered.
+    pub(crate) fn open_folder(
+        &mut self,
+        root: &Path,
+        fingerprints: BTreeMap<String, FingerprintRecord>,
+    ) -> OpenOutcome {
+        self.start(vec![root.to_path_buf()], true, || fingerprints)
+    }
+
+    /// Restore the persisted library paths as a replacing job.
+    pub(crate) fn restore(
+        &mut self,
+        paths: Vec<PathBuf>,
+        fingerprints: BTreeMap<String, FingerprintRecord>,
+    ) {
+        self.start(paths, true, || fingerprints);
+    }
+
+    fn start(
+        &mut self,
+        paths: Vec<PathBuf>,
+        replace: bool,
+        fingerprints: impl FnOnce() -> BTreeMap<String, FingerprintRecord>,
+    ) -> OpenOutcome {
+        if !replace && self.pending.is_some() {
+            self.queued.push_back(paths);
+            return OpenOutcome::Queued;
+        }
+        if replace {
+            self.queued.clear();
+            self.tracks.clear();
+            self.skipped.clear();
+            self.refresh_visible();
+        }
+        let fingerprints = fingerprints();
+        let (sender, receiver) = channel();
+        // Expansion (walking folders) can itself be slow on a
+        // cold disk, so it runs on the job thread too.
+        thread::spawn(move || {
+            let files = expand_paths(&paths);
+            scan_files(files, fingerprints, &sender);
+        });
+        self.pending = Some(PendingScan {
+            receiver,
+            skipped: 0,
+        });
+        OpenOutcome::Started { replace }
+    }
+
+    /// Whether a registration job is still streaming tracks in.
+    pub(crate) fn is_scanning(&self) -> bool {
+        self.pending.is_some() || !self.queued.is_empty()
+    }
+
+    /// Take in whatever the registration job has finished.
+    pub(crate) fn poll(
+        &mut self,
+        fingerprints: impl FnOnce() -> BTreeMap<String, FingerprintRecord>,
+    ) -> PollOutcome {
+        let mut outcome = PollOutcome {
+            changed: false,
+            completed: None,
+            fingerprint_updates: Vec::new(),
+            persist_paths: None,
+        };
+        let Some(scan) = &mut self.pending else {
+            return outcome;
+        };
+        loop {
+            match scan.receiver.try_recv() {
+                Ok(ScanEvent::Track(track, update)) => {
+                    if let Some(update) = update {
+                        outcome.fingerprint_updates.push(update);
+                    }
+                    if !self.tracks.iter().any(|known| known.path == track.path) {
+                        self.tracks.push(track);
+                        outcome.changed = true;
+                    }
+                }
+                Ok(ScanEvent::Skipped(path)) => {
+                    scan.skipped += 1;
+                    self.skipped.push(path);
+                }
+                // Done, or the thread died without it: either
+                // way the job is over.
+                Ok(ScanEvent::Done) | Err(TryRecvError::Disconnected) => {
+                    outcome.completed = Some(scan.skipped);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if outcome.completed.is_some() {
+            self.pending = None;
+            outcome.persist_paths =
+                Some(self.tracks.iter().map(|track| track.path.clone()).collect());
+            if let Some(paths) = self.queued.pop_front() {
+                self.start(paths, false, fingerprints);
+            }
+        }
+        if outcome.changed {
+            self.refresh_visible();
+        }
+        outcome
     }
 }
