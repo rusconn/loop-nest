@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-23
+
 ### Fixed
 
 - A setting with a value of the wrong type in `config.toml` (such as `weight = 600.0`) now falls back to its default with a notice naming the key, instead of discarding every setting
