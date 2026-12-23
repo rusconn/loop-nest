@@ -2,6 +2,7 @@
 
 mod controller;
 mod library;
+mod playback;
 mod search;
 mod settings;
 
