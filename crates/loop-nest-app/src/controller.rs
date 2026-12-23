@@ -95,6 +95,13 @@ impl Controller {
         self.library.visible()
     }
 
+    /// Register the callback background work uses to announce
+    /// finished pieces (see [`crate::Wake`]).
+    pub fn set_wake(&mut self, wake: crate::Wake) {
+        self.library.set_wake(wake.clone());
+        self.playback.set_wake(wake);
+    }
+
     /// Set the search query and refilter the library.
     pub fn set_query(&mut self, query: &str) {
         self.library.set_query(query);
@@ -210,14 +217,6 @@ impl Controller {
         let resampling = self.config.config.audio.resampling();
         self.playback
             .select(index, track, gain, settings, resampling)
-    }
-
-    /// Whether a loudness measurement is still running; the GUI
-    /// polls [`Controller::poll_pending_measurements`] at a
-    /// short interval while this holds.
-    #[must_use]
-    pub fn has_pending_measurement(&self) -> bool {
-        self.playback.has_pending_measurement()
     }
 
     /// Collect finished loudness measurements: cache them, and

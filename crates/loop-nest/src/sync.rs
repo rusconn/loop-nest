@@ -2,7 +2,15 @@
 //! transport display, the track list model, and the periodic
 //! tick that drives both.
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use slint::{ComponentHandle, Model, Timer, TimerMode, VecModel, Weak};
 
@@ -173,10 +181,15 @@ pub(crate) struct SyncTick {
     pub(crate) model: Rc<VecModel<TrackRow>>,
     pub(crate) media: Rc<media::Media>,
     pub(crate) notifier: Rc<Notifier>,
+    /// Set when a background wake has queued a run; cleared
+    /// when the run starts, so a burst of finished pieces
+    /// coalesces into one sync.
+    pub(crate) wake_pending: Arc<AtomicBool>,
 }
 
 impl SyncTick {
     pub(crate) fn run(self: &Rc<Self>) {
+        self.wake_pending.store(false, Ordering::SeqCst);
         let Some(window) = self.window.upgrade() else {
             return;
         };
@@ -204,6 +217,39 @@ impl SyncTick {
     }
 }
 
+thread_local! {
+    /// The tick background wakes run, registered by `main`. It
+    /// lives in a thread local because the tick holds the UI
+    /// thread's `Rc`s, which a background thread cannot hold;
+    /// the wake itself only posts to the event loop.
+    static TICK: RefCell<Option<Rc<SyncTick>>> = const { RefCell::new(None) };
+}
+
+/// Register the tick that background wakes (see
+/// `loop_nest_app::Wake`) run.
+pub(crate) fn register_tick(tick: Rc<SyncTick>) {
+    TICK.with_borrow_mut(|slot| *slot = Some(tick));
+}
+
+fn run_registered_tick() {
+    let tick = TICK.with_borrow(Clone::clone);
+    if let Some(tick) = tick {
+        tick.run();
+    }
+}
+
+/// The wake handed to the controller: posts one tick run to
+/// the event loop, coalescing a burst of finished pieces
+/// into a single sync.
+pub(crate) fn wake_fn(pending: Arc<AtomicBool>) -> loop_nest_app::Wake {
+    Arc::new(move || {
+        if pending.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _ = slint::invoke_from_event_loop(run_registered_tick);
+    })
+}
+
 /// How long until the next sync tick. While playing the tick
 /// lands just past the position's next half-second boundary:
 /// the readout rounds to the nearest second, so it flips
@@ -215,17 +261,10 @@ impl SyncTick {
 /// from the current position, so a pitch change cannot leave
 /// the tick spinning on a boundary that moved away.
 pub(crate) fn next_sync_delay(controller: &Controller) -> Duration {
+    // Finished background work wakes the tick itself (see
+    // Wake), so the idle cadence is only a safety net, plus
+    // the geometry save and media-controls retry riding on it.
     const IDLE_CADENCE: Duration = Duration::from_secs(1);
-    if controller.is_scanning() {
-        // Finished tracks join the list in batches; 50ms keeps
-        // the growth smooth without redrawing per track.
-        return Duration::from_millis(50);
-    }
-    if controller.has_pending_measurement() {
-        // A selected track starts as soon as its loudness
-        // measurement lands; poll closely until then.
-        return Duration::from_millis(10);
-    }
     if !controller.is_playing() {
         return IDLE_CADENCE;
     }

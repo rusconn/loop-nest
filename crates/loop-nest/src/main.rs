@@ -1,7 +1,11 @@
 // A GUI app: no console window behind it on Windows.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use slint::{ModelRc, Timer, VecModel};
 
@@ -77,12 +81,17 @@ fn main() -> Result<(), slint::PlatformError> {
         model: model.clone(),
         media,
         notifier: notifier.clone(),
+        wake_pending: Arc::new(AtomicBool::new(false)),
     });
 
     {
         let wake_tick = tick.clone();
         tick.media.set_wake(Rc::new(move || wake_tick.run()));
     }
+    sync::register_tick(tick.clone());
+    controller
+        .borrow_mut()
+        .set_wake(sync::wake_fn(tick.wake_pending.clone()));
     wire::wire_transport(&window, &controller, &notifier, &tick);
 
     wire::wire_settings(&window, &controller, &notifier);

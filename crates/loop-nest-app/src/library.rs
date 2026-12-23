@@ -69,6 +69,7 @@ pub fn scan_files(
     files: Vec<PathBuf>,
     mut fingerprints: BTreeMap<String, FingerprintRecord>,
     sender: &Sender<ScanEvent>,
+    wake: Option<&crate::WakeSlot>,
 ) {
     for path in files {
         let event = match scan_one(&path, &mut fingerprints) {
@@ -78,8 +79,14 @@ pub fn scan_files(
         if sender.send(event).is_err() {
             return;
         }
+        if let Some(wake) = wake {
+            crate::notify(wake);
+        }
     }
     let _ = sender.send(ScanEvent::Done);
+    if let Some(wake) = wake {
+        crate::notify(wake);
+    }
 }
 
 fn collect_audio_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -172,7 +179,7 @@ mod tests {
 
     fn scan(paths: &[PathBuf]) -> (Vec<Track>, Vec<PathBuf>, usize) {
         let (sender, receiver) = channel();
-        scan_files(expand_paths(paths), BTreeMap::new(), &sender);
+        scan_files(expand_paths(paths), BTreeMap::new(), &sender, None);
         drop(sender);
         let mut tracks = Vec::new();
         let mut skipped = Vec::new();
@@ -396,6 +403,7 @@ pub(crate) struct Library {
     pending: Option<PendingScan>,
     /// Appending registrations waiting for the running one.
     queued: VecDeque<Vec<PathBuf>>,
+    wake: crate::WakeSlot,
 }
 
 impl Library {
@@ -533,11 +541,12 @@ impl Library {
         }
         let fingerprints = fingerprints();
         let (sender, receiver) = channel();
+        let wake = self.wake.clone();
         // Expansion (walking folders) can itself be slow on a
         // cold disk, so it runs on the job thread too.
         thread::spawn(move || {
             let files = expand_paths(&paths);
-            scan_files(files, fingerprints, &sender);
+            scan_files(files, fingerprints, &sender, Some(&wake));
         });
         self.pending = Some(PendingScan {
             receiver,
@@ -549,6 +558,12 @@ impl Library {
     /// Whether a registration job is still streaming tracks in.
     pub(crate) fn is_scanning(&self) -> bool {
         self.pending.is_some() || !self.queued.is_empty()
+    }
+
+    pub(crate) fn set_wake(&mut self, wake: crate::Wake) {
+        if let Ok(mut slot) = self.wake.lock() {
+            *slot = Some(wake);
+        }
     }
 
     /// Take in whatever the registration job has finished.

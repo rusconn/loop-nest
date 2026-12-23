@@ -41,6 +41,7 @@ pub(crate) struct Playback {
     /// Session state like the Web player's mute: it survives
     /// track changes and is not persisted.
     muted: bool,
+    wake: crate::WakeSlot,
 }
 
 impl Playback {
@@ -51,6 +52,7 @@ impl Playback {
             normalization_gain: 1.0,
             pending_measurements: Vec::new(),
             muted: false,
+            wake: crate::WakeSlot::default(),
         }
     }
 
@@ -67,8 +69,10 @@ impl Playback {
         self.muted
     }
 
-    pub(crate) fn has_pending_measurement(&self) -> bool {
-        !self.pending_measurements.is_empty()
+    pub(crate) fn set_wake(&mut self, wake: crate::Wake) {
+        if let Ok(mut slot) = self.wake.lock() {
+            *slot = Some(wake);
+        }
     }
 
     /// The library was replaced: drop the selection and the
@@ -122,6 +126,7 @@ impl Playback {
         }
         let (sender, receiver) = channel();
         let path = track.path.clone();
+        let wake = self.wake.clone();
         thread::spawn(move || {
             let record = measure_loudness(&path).ok().and_then(|measured| {
                 let lufs = measured.loop_lufs.unwrap_or(measured.integrated_lufs);
@@ -131,6 +136,7 @@ impl Playback {
                 })
             });
             let _ = sender.send(record);
+            crate::notify(&wake);
         });
         self.pending_measurements.push(PendingMeasurement {
             track,
