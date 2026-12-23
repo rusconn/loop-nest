@@ -14,7 +14,11 @@ use loop_nest_app::Controller;
 use loop_nest_core::{PlaybackState, Track};
 
 use crate::platform::{MediaWindow, media as platform_media};
-use crate::{AppWindow, Notifier, display_title, sync_transport};
+use crate::{
+    AppWindow,
+    notifier::Notifier,
+    sync::{display_title, sync_transport},
+};
 
 /// OS media controls via souvlaki: events arrive on a channel
 /// from souvlaki's own thread, which wakes the event loop to
