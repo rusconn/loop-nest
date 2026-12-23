@@ -12,6 +12,7 @@ mod media;
 mod notifier;
 mod platform;
 mod sync;
+mod text_edit;
 mod wire;
 
 slint::include_modules!();

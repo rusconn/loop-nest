@@ -10,7 +10,7 @@ use std::{
 
 use slint::{ComponentHandle, Timer, TimerMode, VecModel};
 
-use loop_nest_app::{Controller, cocoa_key_edit};
+use loop_nest_app::Controller;
 use loop_nest_core::{Pitch, Volume};
 
 use crate::{
@@ -18,6 +18,7 @@ use crate::{
     notifier::Notifier,
     platform,
     sync::{SyncTick, apply_open, sync_transport, track_rows},
+    text_edit::cocoa_key_edit,
 };
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

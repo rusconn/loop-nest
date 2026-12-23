@@ -7,5 +7,4 @@ mod search;
 mod settings;
 
 pub use controller::Controller;
-pub use search::{KeyEdit, cocoa_key_edit};
 pub use settings::SaveTarget;
