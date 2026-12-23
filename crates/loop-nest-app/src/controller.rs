@@ -11,36 +11,16 @@ use std::{
 use loop_nest_audio::{Error, Player, measure_loudness, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TrackEntry,
-    TracksStore, WindowGeometry, app_paths,
+    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore,
+    WindowGeometry, app_paths,
 };
 
 use crate::{
     library::{ScanEvent, expand_paths, scan_files},
     search,
+    settings::{SaveTarget, SettingsEditor},
 };
 
-/// The track a settings save belongs to, with the entry
-/// metadata the save stores alongside the settings. Taken from
-/// the current track by `Controller::save_target`; a debounced
-/// save carries one until it fires.
-pub struct SaveTarget {
-    id: String,
-    name: Option<String>,
-    title: Option<String>,
-}
-
-impl SaveTarget {
-    #[must_use]
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-}
-
-/// A loudness measurement running on a background thread for a
-/// track selected before its loudness was cached. Playback of the
-/// selected track starts when the measurement lands, unless the
-/// selection moved on or playback was paused meanwhile.
 /// A library registration running on a background thread.
 /// Finished tracks stream in and join the library at once;
 /// the persisted library is rewritten only when the job
@@ -57,6 +37,10 @@ struct PendingScan {
     skipped: usize,
 }
 
+/// A loudness measurement running on a background thread for a
+/// track selected before its loudness was cached. Playback of the
+/// selected track starts when the measurement lands, unless the
+/// selection moved on or playback was paused meanwhile.
 struct PendingMeasurement {
     track: Track,
     index: usize,
@@ -84,8 +68,7 @@ pub struct Controller {
     queued_scans: VecDeque<Vec<PathBuf>>,
     pending_measurements: Vec<PendingMeasurement>,
     muted: bool,
-    pending_volume: Option<(SaveTarget, Volume)>,
-    pending_pitch: Option<(SaveTarget, Pitch)>,
+    settings: SettingsEditor,
 }
 
 impl Controller {
@@ -124,8 +107,7 @@ impl Controller {
             queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
-            pending_volume: None,
-            pending_pitch: None,
+            settings: SettingsEditor::default(),
         };
         let stored = controller.state.state.library.clone();
         if stored.is_empty() {
@@ -599,16 +581,7 @@ impl Controller {
             return TrackSettings::default();
         };
         let mut settings = self.settings_for(track);
-        if let Some((target, volume)) = &self.pending_volume
-            && target.id == track.id
-        {
-            settings.volume = *volume;
-        }
-        if let Some((target, pitch)) = &self.pending_pitch
-            && target.id == track.id
-        {
-            settings.pitch = *pitch;
-        }
+        self.settings.apply_pending(&mut settings, &track.id);
         settings
     }
 
@@ -643,7 +616,7 @@ impl Controller {
     /// entry.
     pub fn set_volume(&mut self, volume: Volume) -> Option<Notice> {
         // An immediate save supersedes a deferred one.
-        self.pending_volume.take();
+        self.settings.discard_volume();
         self.apply_volume(volume);
         let mut settings = self.current_settings();
         settings.volume = volume;
@@ -662,7 +635,7 @@ impl Controller {
     /// entry.
     pub fn set_pitch(&mut self, pitch: Pitch) -> Option<Notice> {
         // An immediate save supersedes a deferred one.
-        self.pending_pitch.take();
+        self.settings.discard_pitch();
         self.apply_pitch(pitch);
         let mut settings = self.current_settings();
         settings.pitch = pitch;
@@ -671,101 +644,53 @@ impl Controller {
 
     fn persist_settings(&mut self, settings: TrackSettings) -> Option<Notice> {
         let target = self.save_target()?;
-        self.write_entry(&target, settings)
+        SettingsEditor::persist(&mut self.tracks, &target, settings)
     }
 
-    /// The current track as the target of a settings save: its
-    /// id, and the name and title stored alongside the settings.
-    /// A debounced save holds on to one, to find its track again
+    /// The current track as the target of a settings save. A
+    /// debounced save holds on to one, to find its track again
     /// after the selection has moved on.
     #[must_use]
     pub fn save_target(&self) -> Option<SaveTarget> {
-        let track = self.current()?;
-        Some(SaveTarget {
-            id: track.id.clone(),
-            name: track
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned()),
-            title: track.metadata.title.clone(),
-        })
+        self.current().map(SaveTarget::of)
     }
 
-    /// Set the volume of the target track's entry. The stored
-    /// entry is re-read first, so a save of the pitch that
-    /// landed in the meantime is not rolled back.
+    /// Set the volume of the target track's entry.
     pub fn set_volume_for(&mut self, target: &SaveTarget, volume: Volume) -> Option<Notice> {
-        let mut settings = self.tracks.get(&target.id).unwrap_or_default();
-        settings.volume = volume;
-        self.write_entry(target, settings)
+        SettingsEditor::set_volume_for(&mut self.tracks, target, volume)
     }
 
-    /// Set the pitch of the target track's entry, as
-    /// `set_volume_for` does for the volume.
+    /// Set the pitch of the target track's entry.
     pub fn set_pitch_for(&mut self, target: &SaveTarget, pitch: Pitch) -> Option<Notice> {
-        let mut settings = self.tracks.get(&target.id).unwrap_or_default();
-        settings.pitch = pitch;
-        self.write_entry(target, settings)
+        SettingsEditor::set_pitch_for(&mut self.tracks, target, pitch)
     }
 
-    /// Defer a volume save (a keyboard step): the value is in
-    /// effect through `current_settings` right away, and
-    /// `commit_volume` writes it out once the burst settles. A
-    /// save still pending for another track is written out
-    /// first, so replacing it loses nothing.
+    /// Defer a volume save (a keyboard step); see
+    /// `SettingsEditor::defer_volume`.
     pub fn defer_volume(&mut self, target: SaveTarget, volume: Volume) -> Option<Notice> {
-        let target_id = target.id().to_owned();
-        let replaced = self.pending_volume.replace((target, volume));
-        if let Some((old_target, old_volume)) = replaced
-            && old_target.id() != target_id
-        {
-            return self.set_volume_for(&old_target, old_volume);
-        }
-        None
+        self.settings.defer_volume(&mut self.tracks, target, volume)
     }
 
     /// Defer a pitch save, as `defer_volume` does for the
     /// volume.
     pub fn defer_pitch(&mut self, target: SaveTarget, pitch: Pitch) -> Option<Notice> {
-        let target_id = target.id().to_owned();
-        let replaced = self.pending_pitch.replace((target, pitch));
-        if let Some((old_target, old_pitch)) = replaced
-            && old_target.id() != target_id
-        {
-            return self.set_pitch_for(&old_target, old_pitch);
-        }
-        None
+        self.settings.defer_pitch(&mut self.tracks, target, pitch)
     }
 
     /// Write out a deferred volume save, if one is pending.
     pub fn commit_volume(&mut self) -> Option<Notice> {
-        let (target, volume) = self.pending_volume.take()?;
-        self.set_volume_for(&target, volume)
+        self.settings.commit_volume(&mut self.tracks)
     }
 
     /// Write out a deferred pitch save, if one is pending.
     pub fn commit_pitch(&mut self) -> Option<Notice> {
-        let (target, pitch) = self.pending_pitch.take()?;
-        self.set_pitch_for(&target, pitch)
+        self.settings.commit_pitch(&mut self.tracks)
     }
 
     /// Write out any deferred saves (the app is exiting, so a
     /// step taken just before the quit still lands).
     pub fn flush_deferred(&mut self) {
-        self.commit_volume();
-        self.commit_pitch();
-    }
-
-    fn write_entry(&mut self, target: &SaveTarget, settings: TrackSettings) -> Option<Notice> {
-        self.tracks.set(
-            target.id.clone(),
-            TrackEntry {
-                settings,
-                name: target.name.clone(),
-                title: target.title.clone(),
-            },
-        );
-        self.tracks.save()
+        self.settings.flush(&mut self.tracks);
     }
 
     #[must_use]
@@ -881,8 +806,7 @@ mod tests {
             queued_scans: VecDeque::new(),
             pending_measurements: Vec::new(),
             muted: false,
-            pending_volume: None,
-            pending_pitch: None,
+            settings: SettingsEditor::default(),
         }
     }
 
