@@ -14,7 +14,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Library search** — filter a large library down to what you want to hear.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **No network access** — LoopNest never connects to the network; there are no accounts, no telemetry, and no update checks.
-- **Lightweight** — a native app in a single ~15 MB binary, using roughly ~25 MB of memory while playing.
+- **Lightweight** — a native app in a single < 21 MB binary, using around 25 MB of memory while playing.
 
 ## Supported formats
 
@@ -79,7 +79,7 @@ One way to organize a library: keep one folder per game under a common parent fo
 | `Space` or `p`           | Play / pause                  |
 | `m`                      | Mute                          |
 | `Cmd`/`Ctrl` + `F`       | Search the library            |
-| `Esc`                    | Close the search field        |
+| `Esc` or `Ctrl` + `[`    | Close the search field        |
 
 ## Settings files
 
