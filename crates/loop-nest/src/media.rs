@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use slint::{ComponentHandle, Timer, TimerMode};
+use slint::ComponentHandle;
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection,
 };
@@ -17,9 +17,10 @@ use crate::platform::{MediaWindow, media as platform_media};
 use crate::{AppWindow, Notifier, display_title, sync_transport};
 
 /// OS media controls via souvlaki: events arrive on a channel
-/// from souvlaki's own thread and are drained on a timer. The
-/// controls themselves are created once the native window
-/// exists, because Windows needs its HWND (see `media_window`).
+/// from souvlaki's own thread, which wakes the event loop to
+/// drain them (see `wire_media`). The controls themselves are
+/// created once the native window exists, because Windows
+/// needs its HWND (see `media_window`).
 pub(crate) struct Media {
     controls: RefCell<Option<MediaControls>>,
     failed: Cell<bool>,
@@ -62,7 +63,7 @@ impl Media {
     /// Create the OS controls once the native window exists. A
     /// creation failure is final (no media controls this run),
     /// as it was when creation happened at startup.
-    fn ensure_controls(&self, window: &AppWindow) {
+    pub(crate) fn ensure_controls(&self, window: &AppWindow) {
         if self.controls.borrow().is_some() || self.failed.get() {
             return;
         }
@@ -78,6 +79,11 @@ impl Media {
             let sender = self.sender.clone();
             controls.attach(move |event| {
                 let _ = sender.send(event);
+                // Wake the UI thread to drain the channel. A
+                // polling timer here cost about 1% CPU at idle
+                // even at 100 ms, and added its period to the
+                // media keys' latency.
+                let _ = slint::invoke_from_event_loop(drain_events);
             })?;
             Ok(controls)
         });
@@ -133,11 +139,9 @@ impl Media {
                 notifier.show(window, &error.to_string());
             }
         }
-        // Sync only after actual events: this runs on a 10 ms
-        // timer, and an unconditional sync would move the seek
-        // slider (and repaint the window) at that rate. The OS
-        // sync runs here too, so the media controls reflect the
-        // action at once instead of at the next 333 ms tick.
+        // Sync only after actual events. The OS sync runs here
+        // too, so the media controls reflect the action at once
+        // instead of at the next 333 ms tick.
         if handled {
             let controller = controller.borrow();
             sync_transport(window, &controller);
@@ -212,27 +216,43 @@ impl Media {
     }
 }
 
-/// Start the timer that creates the media controls (once the
-/// native window exists) and drains their events. The timer is
-/// returned because dropping it would stop it.
+thread_local! {
+    /// The drain handler `wire_media` registered, called on the
+    /// UI thread through `invoke_from_event_loop`. It lives in
+    /// a thread local because it captures the `Rc`s of the UI
+    /// thread, which the souvlaki callback cannot hold.
+    static DRAIN: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+fn drain_events() {
+    let handler = DRAIN.with(|drain| drain.borrow().clone());
+    if let Some(handler) = handler {
+        handler();
+    }
+}
+
+/// Register the handler that drains media-control events when
+/// souvlaki wakes the event loop. Creating the controls is
+/// left to the sync tick, which retries until the native
+/// window exists.
 pub(crate) fn wire_media(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
-) -> (Rc<Media>, Timer) {
+) -> Rc<Media> {
     let media = Media::new();
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(10), {
+    let handler: Rc<dyn Fn()> = {
         let media = media.clone();
         let controller = controller.clone();
         let notifier = notifier.clone();
         let weak = window.as_weak();
-        move || {
+        Rc::new(move || {
             let Some(window) = weak.upgrade() else {
                 return;
             };
             media.handle_events(&window, &controller, &notifier);
-        }
-    });
-    (media, timer)
+        })
+    };
+    DRAIN.with(|drain| *drain.borrow_mut() = Some(handler));
+    media
 }

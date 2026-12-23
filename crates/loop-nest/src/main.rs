@@ -241,6 +241,7 @@ impl SyncTick {
             }
             sync_transport(&window, &controller);
             controller.set_window_geometry(geometry::current_window_geometry(&window));
+            self.media.ensure_controls(&window);
             self.media.sync(&controller);
             next_sync_delay(&controller)
         };
@@ -259,7 +260,7 @@ impl SyncTick {
 /// pitch change cannot leave the tick spinning on a boundary
 /// that moved away.
 fn next_sync_delay(controller: &Controller) -> Duration {
-    const BAR_CADENCE: Duration = Duration::from_millis(333);
+    const BAR_CADENCE: Duration = Duration::from_millis(1000);
     if controller.is_scanning() {
         // Finished tracks join the list in batches; 50ms keeps
         // the growth smooth without redrawing per track.
@@ -902,7 +903,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     sync_transport(&window, &controller.borrow());
 
-    let (media, _media_timer) = media::wire_media(&window, &controller, &notifier);
+    let media = media::wire_media(&window, &controller, &notifier);
     let tick = Rc::new(SyncTick {
         timer: Timer::default(),
         window: window.as_weak(),
