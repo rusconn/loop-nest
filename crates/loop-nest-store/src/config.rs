@@ -6,7 +6,7 @@ use std::{
 };
 
 use loop_nest_core::Resampling;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{Notice, fileio};
 
@@ -21,29 +21,27 @@ pub struct ConfigStore {
 /// Keys this build does not know are kept in `unknown` (and reported
 /// on load) instead of failing the parse: a config written by a
 /// newer build stays usable, and saving does not drop its keys.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// Loading reads key by key from the parsed table, so a value of
+/// the wrong type costs only its own key (reported, default used),
+/// never the whole file; only a syntax error does that.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Config {
-    #[serde(default)]
     pub loudness: LoudnessConfig,
-    #[serde(default)]
     pub font: FontConfig,
-    #[serde(default)]
     pub audio: AudioConfig,
     #[serde(flatten)]
     pub unknown: toml::Table,
 }
 
 /// Loudness normalization settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LoudnessConfig {
     /// Measure each track on first play and level it to
     /// `target_lufs`. When false, tracks play at their own level
     /// and no measurement happens.
-    #[serde(default = "default_true")]
     pub enabled: bool,
     /// The integrated loudness playback is leveled to, in LUFS.
     /// Clamped to -30..=-6 on load.
-    #[serde(default = "default_target_lufs")]
     pub target_lufs: f64,
     #[serde(flatten)]
     pub unknown: toml::Table,
@@ -65,32 +63,21 @@ impl Default for LoudnessConfig {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
-
-fn default_target_lufs() -> f64 {
-    LoudnessConfig::DEFAULT_TARGET_LUFS
-}
-
 /// UI font settings. The whole UI uses one font, so these replace
 /// the platform defaults outright.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FontConfig {
     /// The font family name. None keeps the platform default
     /// (`Menlo` on macOS, `Consolas` on Windows,
     /// `DejaVu Sans Mono` on Linux). A name that matches no
     /// installed font falls back
     /// to a proportional font; a monospace family is assumed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
     /// The font size in logical pixels. Clamped to 10..=16 on
     /// load: the layout's fixed row heights leave no room for
     /// larger text, and smaller stops being readable.
-    #[serde(default = "default_font_size")]
     pub size: f64,
     /// The font weight. Clamped to 100..=900 on load.
-    #[serde(default = "default_font_weight")]
     pub weight: i64,
     #[serde(flatten)]
     pub unknown: toml::Table,
@@ -116,23 +103,14 @@ impl Default for FontConfig {
     }
 }
 
-fn default_font_size() -> f64 {
-    FontConfig::DEFAULT_SIZE
-}
-
-fn default_font_weight() -> i64 {
-    FontConfig::DEFAULT_WEIGHT
-}
-
 /// Audio playback settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioConfig {
     /// The resampling used for pitch changes and sample-rate
     /// conversion: `"linear"` or `"sinc"`. Kept as text so an
     /// unknown value can be reported and fall back instead of
     /// failing the whole parse; load normalizes it to a known
     /// value.
-    #[serde(default = "default_resampling")]
     pub resampling: String,
     #[serde(flatten)]
     pub unknown: toml::Table,
@@ -164,9 +142,10 @@ impl ConfigStore {
     #[must_use]
     pub fn load(path: PathBuf) -> (Self, Vec<Notice>) {
         let (config, save_allowed, notices) = match fs::read_to_string(&path) {
-            Ok(text) => match toml::from_str::<Config>(&text) {
-                Ok(mut config) => {
+            Ok(text) => match text.parse::<toml::Table>() {
+                Ok(table) => {
                     let mut notices = Vec::new();
+                    let (mut config, typed) = extract(table, &path, &mut notices);
                     let unknown = unknown_keys(&config);
                     if !unknown.is_empty() {
                         notices.push(Notice::ConfigUnknownKeys {
@@ -177,7 +156,7 @@ impl ConfigStore {
                     // A value that had to be adjusted is not written
                     // back: saving would silently replace what the
                     // user wrote with the adjusted value.
-                    let save_allowed = adjust_values(&mut config, &path, &mut notices);
+                    let save_allowed = typed && adjust_values(&mut config, &path, &mut notices);
                     (config, save_allowed, notices)
                 }
                 Err(_) => (
@@ -221,6 +200,143 @@ impl ConfigStore {
                 path: self.path.clone(),
             })
     }
+}
+
+/// Read the known settings out of the parsed table, key by key.
+/// A value of the wrong type is reported and its default used;
+/// everything else in the file still applies. What is left over
+/// is the unknown keys, kept for saving. Returns whether every
+/// known value had the right type (saving over a wrong-typed
+/// value would silently replace it with the default).
+fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> (Config, bool) {
+    let mut config = Config::default();
+    let mut typed = true;
+
+    let mut loudness = take_table(&mut table, "loudness", path, notices, &mut typed);
+    if let Some(value) = loudness.remove("enabled") {
+        if let Some(enabled) = value.as_bool() {
+            config.loudness.enabled = enabled;
+        } else {
+            invalid(path, "loudness.enabled", &value, "true", notices);
+            typed = false;
+        }
+    }
+    if let Some(value) = loudness.remove("target_lufs") {
+        if let Some(target) = as_f64(&value) {
+            config.loudness.target_lufs = target;
+        } else {
+            invalid(
+                path,
+                "loudness.target_lufs",
+                &value,
+                &LoudnessConfig::DEFAULT_TARGET_LUFS.to_string(),
+                notices,
+            );
+            typed = false;
+        }
+    }
+    config.loudness.unknown = loudness;
+
+    let mut font = take_table(&mut table, "font", path, notices, &mut typed);
+    if let Some(value) = font.remove("family") {
+        if let Some(family) = value.as_str() {
+            config.font.family = Some(family.to_owned());
+        } else {
+            invalid(path, "font.family", &value, "the platform default", notices);
+            typed = false;
+        }
+    }
+    if let Some(value) = font.remove("size") {
+        if let Some(size) = as_f64(&value) {
+            config.font.size = size;
+        } else {
+            invalid(
+                path,
+                "font.size",
+                &value,
+                &FontConfig::DEFAULT_SIZE.to_string(),
+                notices,
+            );
+            typed = false;
+        }
+    }
+    if let Some(value) = font.remove("weight") {
+        if let Some(weight) = value.as_integer() {
+            config.font.weight = weight;
+        } else {
+            invalid(
+                path,
+                "font.weight",
+                &value,
+                &FontConfig::DEFAULT_WEIGHT.to_string(),
+                notices,
+            );
+            typed = false;
+        }
+    }
+    config.font.unknown = font;
+
+    let mut audio = take_table(&mut table, "audio", path, notices, &mut typed);
+    if let Some(value) = audio.remove("resampling") {
+        if let Some(resampling) = value.as_str() {
+            resampling.clone_into(&mut config.audio.resampling);
+        } else {
+            invalid(
+                path,
+                "audio.resampling",
+                &value,
+                Resampling::default().as_str(),
+                notices,
+            );
+            typed = false;
+        }
+    }
+    config.audio.unknown = audio;
+
+    config.unknown = table;
+    (config, typed)
+}
+
+/// Take a known table out of the top level. A non-table value
+/// under its name is reported and the defaults apply.
+fn take_table(
+    table: &mut toml::Table,
+    name: &str,
+    path: &Path,
+    notices: &mut Vec<Notice>,
+    typed: &mut bool,
+) -> toml::Table {
+    match table.remove(name) {
+        Some(toml::Value::Table(inner)) => inner,
+        Some(value) => {
+            invalid(path, name, &value, "the defaults", notices);
+            *typed = false;
+            toml::Table::new()
+        }
+        None => toml::Table::new(),
+    }
+}
+
+/// A float setting accepts an integer as written (`-14` for
+/// -14.0 LUFS, `13` for a 13px font); anything else is the
+/// wrong type.
+fn as_f64(value: &toml::Value) -> Option<f64> {
+    value.as_float().or_else(|| {
+        value.as_integer().map(|integer| {
+            // Beyond i32 the exact value no longer matters: the
+            // range adjustment clamps it either way.
+            i32::try_from(integer).map_or(if integer > 0 { f64::MAX } else { f64::MIN }, f64::from)
+        })
+    })
+}
+
+fn invalid(path: &Path, key: &str, found: &toml::Value, used: &str, notices: &mut Vec<Notice>) {
+    notices.push(Notice::ConfigValueInvalid {
+        path: path.to_path_buf(),
+        key: key.to_owned(),
+        found: found.to_string(),
+        used: used.to_owned(),
+    });
 }
 
 /// The dotted paths of every key this build does not know, at the
@@ -621,6 +737,36 @@ mod tests {
 
         let (store, notices, _dir) = load("[audio]\nresampling = \"cubic\"\n");
         assert_eq!(store.config.audio.resampling(), Resampling::Linear);
+        assert_eq!(notices.len(), 1);
+        assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
+        assert!(!store.save_allowed);
+    }
+
+    #[test]
+    fn wrong_typed_values_cost_only_their_own_key() {
+        // weight as a float, enabled as a string: both fall back
+        // to their defaults, the rest of the file still applies.
+        let (store, notices, _dir) = load(
+            "[loudness]\nenabled = \"false\"\ntarget_lufs = -14.0\n\n[font]\nweight = 600.0\nsize = 14.0\n",
+        );
+        assert!(store.config.loudness.enabled, "the default applies");
+        assert_eq!(store.config.loudness.target_lufs, -14.0, "known keys apply");
+        assert_eq!(store.config.font.weight, FontConfig::DEFAULT_WEIGHT);
+        assert_eq!(store.config.font.size, 14.0);
+        assert_eq!(notices.len(), 2);
+        assert!(
+            notices
+                .iter()
+                .all(|notice| matches!(notice, Notice::ConfigValueInvalid { .. }))
+        );
+        assert!(!store.save_allowed, "the written values stay on disk");
+    }
+
+    #[test]
+    fn a_wrong_typed_table_costs_only_itself() {
+        let (store, notices, _dir) = load("loudness = 5\n\n[font]\nsize = 14.0\n");
+        assert_eq!(store.config.loudness, LoudnessConfig::default());
+        assert_eq!(store.config.font.size, 14.0, "other tables still apply");
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
         assert!(!store.save_allowed);
