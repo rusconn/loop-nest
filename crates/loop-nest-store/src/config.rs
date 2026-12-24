@@ -5,15 +5,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use loop_nest_core::Resampling;
-use serde::Serialize;
-
 use crate::{Notice, fileio};
+use loop_nest_core::Resampling;
 
 pub struct ConfigStore {
     path: PathBuf,
     pub config: Config,
-    save_allowed: bool,
+    /// Whether settings may be written back. False only when
+    /// the file could not be read or parsed at all: writing
+    /// then would replace a file whose contents are unknown.
+    /// Values that were adjusted on load (clamped, wrong
+    /// type) do not block writing, because a write touches
+    /// only the one key being changed.
+    editable: bool,
 }
 
 /// The app-wide settings. Every field has a default, so a missing
@@ -24,17 +28,16 @@ pub struct ConfigStore {
 /// Loading reads key by key from the parsed table, so a value of
 /// the wrong type costs only its own key (reported, default used),
 /// never the whole file; only a syntax error does that.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Config {
     pub loudness: LoudnessConfig,
     pub font: FontConfig,
     pub audio: AudioConfig,
-    #[serde(flatten)]
     pub unknown: toml::Table,
 }
 
 /// Loudness normalization settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LoudnessConfig {
     /// Measure each track on first play and level it to
     /// `target_lufs`. When false, tracks play at their own level
@@ -43,7 +46,6 @@ pub struct LoudnessConfig {
     /// The integrated loudness playback is leveled to, in LUFS.
     /// Clamped to -30..=-6 on load.
     pub target_lufs: f64,
-    #[serde(flatten)]
     pub unknown: toml::Table,
 }
 
@@ -65,7 +67,7 @@ impl Default for LoudnessConfig {
 
 /// UI font settings. The whole UI uses one font, so these replace
 /// the platform defaults outright.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FontConfig {
     /// The font family name. None keeps the platform default
     /// (`Menlo` on macOS, `Consolas` on Windows,
@@ -79,7 +81,6 @@ pub struct FontConfig {
     pub size: f64,
     /// The font weight. Clamped to 100..=900 on load.
     pub weight: i64,
-    #[serde(flatten)]
     pub unknown: toml::Table,
 }
 
@@ -104,7 +105,7 @@ impl Default for FontConfig {
 }
 
 /// Audio playback settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AudioConfig {
     /// The resampling used for pitch changes and sample-rate
     /// conversion: `"linear"` or `"sinc"`. Kept as text so an
@@ -112,7 +113,6 @@ pub struct AudioConfig {
     /// failing the whole parse; load normalizes it to a known
     /// value.
     pub resampling: String,
-    #[serde(flatten)]
     pub unknown: toml::Table,
 }
 
@@ -141,11 +141,11 @@ fn default_resampling() -> String {
 impl ConfigStore {
     #[must_use]
     pub fn load(path: PathBuf) -> (Self, Vec<Notice>) {
-        let (config, save_allowed, notices) = match fs::read_to_string(&path) {
+        let (config, editable, notices) = match fs::read_to_string(&path) {
             Ok(text) => match text.parse::<toml::Table>() {
                 Ok(table) => {
                     let mut notices = Vec::new();
-                    let (mut config, typed) = extract(table, &path, &mut notices);
+                    let mut config = extract(table, &path, &mut notices);
                     let unknown = unknown_keys(&config);
                     if !unknown.is_empty() {
                         notices.push(Notice::ConfigUnknownKeys {
@@ -153,11 +153,8 @@ impl ConfigStore {
                             keys: unknown,
                         });
                     }
-                    // A value that had to be adjusted is not written
-                    // back: saving would silently replace what the
-                    // user wrote with the adjusted value.
-                    let save_allowed = typed && adjust_values(&mut config, &path, &mut notices);
-                    (config, save_allowed, notices)
+                    adjust_values(&mut config, &path, &mut notices);
+                    (config, true, notices)
                 }
                 Err(_) => (
                     Config::default(),
@@ -178,44 +175,106 @@ impl ConfigStore {
             Self {
                 path,
                 config,
-                save_allowed,
+                editable,
             },
             notices,
         )
     }
 
+    /// Whether settings may be written back (see `editable`).
     #[must_use]
-    pub fn save(&self) -> Option<Notice> {
-        if !self.save_allowed {
-            return None;
-        }
-        let Ok(text) = toml::to_string(&self.config) else {
-            return Some(Notice::ConfigSaveFailed {
-                path: self.path.clone(),
-            });
-        };
-        fileio::write_preserving_symlink(&self.path, text.as_bytes())
-            .err()
-            .map(|_| Notice::ConfigSaveFailed {
+    pub fn editable(&self) -> bool {
+        self.editable
+    }
+
+    /// The setters below change one setting and write just
+    /// that key back, preserving the rest of the file —
+    /// comments, formatting and unknown keys included — so a
+    /// hand-edited or dotfiles-managed config only ever diffs
+    /// by the key that changed. Each returns the notice to
+    /// show when the write failed; the in-memory value is
+    /// updated either way, so the session uses what the user
+    /// picked.
+    pub fn set_loudness_enabled(&mut self, enabled: bool) -> Option<Notice> {
+        self.config.loudness.enabled = enabled;
+        self.write_key("loudness", "enabled", Some(enabled.into()))
+    }
+
+    pub fn set_target_lufs(&mut self, target_lufs: f64) -> Option<Notice> {
+        self.config.loudness.target_lufs = target_lufs;
+        self.write_key("loudness", "target_lufs", Some(target_lufs.into()))
+    }
+
+    /// None removes the key, returning to the platform default.
+    pub fn set_font_family(&mut self, family: Option<String>) -> Option<Notice> {
+        let value = family.as_deref().map(toml_edit::Value::from);
+        self.config.font.family = family;
+        self.write_key("font", "family", value)
+    }
+
+    pub fn set_font_size(&mut self, size: f64) -> Option<Notice> {
+        self.config.font.size = size;
+        self.write_key("font", "size", Some(size.into()))
+    }
+
+    pub fn set_font_weight(&mut self, weight: i64) -> Option<Notice> {
+        self.config.font.weight = weight;
+        self.write_key("font", "weight", Some(weight.into()))
+    }
+
+    pub fn set_resampling(&mut self, resampling: Resampling) -> Option<Notice> {
+        resampling
+            .as_str()
+            .clone_into(&mut self.config.audio.resampling);
+        self.write_key("audio", "resampling", Some(resampling.as_str().into()))
+    }
+
+    fn write_key(&self, table: &str, key: &str, value: Option<toml_edit::Value>) -> Option<Notice> {
+        let failed = || {
+            Some(Notice::ConfigSaveFailed {
                 path: self.path.clone(),
             })
+        };
+        if !self.editable {
+            return failed();
+        }
+        let text = match fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(_) => return failed(),
+        };
+        let Ok(mut document) = text.parse::<toml_edit::DocumentMut>() else {
+            return failed();
+        };
+        if !matches!(document.get(table), Some(toml_edit::Item::Table(_))) {
+            // Missing, or a non-table value the load already
+            // reported and defaulted: start the table fresh.
+            document[table] = toml_edit::table();
+        }
+        let Some(toml_edit::Item::Table(inner)) = document.get_mut(table) else {
+            return failed();
+        };
+        match value {
+            Some(value) => {
+                inner[key] = toml_edit::Item::Value(value);
+            }
+            None => {
+                inner.remove(key);
+            }
+        }
+        fileio::write_preserving_symlink(&self.path, document.to_string().as_bytes())
+            .err()
+            .and_then(|_| failed())
     }
 }
 
 /// Read the known settings out of the parsed table, key by key.
 /// A value of the wrong type is reported and its default used;
 /// everything else in the file still applies. What is left over
-/// is the unknown keys, kept for saving. Returns whether every
-/// known value had the right type (saving over a wrong-typed
-/// value would silently replace it with the default).
-fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> (Config, bool) {
+/// is the unknown keys, kept untouched by key-level writes.
+fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Config {
     let mut config = Config::default();
-    let mut typed = true;
-    let mut take = Take {
-        path,
-        notices,
-        typed: &mut typed,
-    };
+    let mut take = Take { path, notices };
 
     let mut loudness = take.table(&mut table, "loudness");
     if let Some(enabled) = take.value(
@@ -281,15 +340,13 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> (C
     config.audio.unknown = audio;
 
     config.unknown = table;
-    (config, typed)
+    config
 }
 
-/// The extraction context: where notices go, and whether every
-/// known value so far had the right type.
+/// The extraction context: where notices go.
 struct Take<'a> {
     path: &'a Path,
     notices: &'a mut Vec<Notice>,
-    typed: &'a mut bool,
 }
 
 impl Take<'_> {
@@ -300,7 +357,6 @@ impl Take<'_> {
             Some(toml::Value::Table(inner)) => inner,
             Some(value) => {
                 invalid(self.path, name, &value, "the defaults", self.notices);
-                *self.typed = false;
                 toml::Table::new()
             }
             None => toml::Table::new(),
@@ -323,7 +379,6 @@ impl Take<'_> {
         let converted = convert(&value);
         if converted.is_none() {
             invalid(self.path, dotted, &value, used, self.notices);
-            *self.typed = false;
         }
         converted
     }
@@ -374,11 +429,12 @@ fn unknown_keys(config: &Config) -> Vec<String> {
 }
 
 /// Bring every adjustable value into range, reporting what
-/// changed. Returns whether the file may be saved over.
-fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+/// changed. The file keeps what was written; only an explicit
+/// change to that key overwrites it.
+fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
     // A disabled loudness target is not in use, so adjusting it
     // silently keeps the notice for the launch that enables it.
-    let target = adjust_f64(
+    adjust_f64(
         &mut config.loudness.target_lufs,
         LoudnessConfig::MIN_TARGET_LUFS,
         LoudnessConfig::MAX_TARGET_LUFS,
@@ -388,7 +444,7 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
         notices,
         config.loudness.enabled,
     );
-    let size = adjust_f64(
+    adjust_f64(
         &mut config.font.size,
         FontConfig::MIN_SIZE,
         FontConfig::MAX_SIZE,
@@ -398,7 +454,7 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
         notices,
         true,
     );
-    let weight = adjust_i64(
+    adjust_i64(
         &mut config.font.weight,
         FontConfig::MIN_WEIGHT,
         FontConfig::MAX_WEIGHT,
@@ -406,17 +462,16 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
         path,
         notices,
     );
-    let family = adjust_family(config, path, notices);
-    let resampling = adjust_resampling(config, path, notices);
-    target && size && weight && family && resampling
+    adjust_family(config, path, notices);
+    adjust_resampling(config, path, notices);
 }
 
 /// An empty family name names no font, so it counts as unset and
 /// the platform default applies. Surrounding whitespace is
 /// trimmed for the same reason: it would only break the lookup.
-fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
     let Some(family) = &config.font.family else {
-        return true;
+        return;
     };
     let trimmed = family.trim();
     if trimmed.is_empty() {
@@ -427,20 +482,18 @@ fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) ->
             used: "the platform default".to_owned(),
         });
         config.font.family = None;
-        return false;
+        return;
     }
     if trimmed != family {
         config.font.family = Some(trimmed.to_owned());
-        return false;
     }
-    true
 }
 
 /// An unknown resampling name falls back to the default, the
 /// same way an empty font family counts as unset.
-fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) -> bool {
+fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
     if config.audio.resampling.parse::<Resampling>().is_ok() {
-        return true;
+        return;
     }
     notices.push(Notice::ConfigValueInvalid {
         path: path.to_path_buf(),
@@ -449,12 +502,11 @@ fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>
         used: Resampling::default().as_str().to_owned(),
     });
     config.audio.resampling = default_resampling();
-    false
 }
 
 /// Bring a float setting into range, reporting what changed
 /// when `report` is set. A non-finite value falls back to
-/// `default`. Returns whether the file may be saved over.
+/// `default`.
 #[allow(clippy::too_many_arguments)]
 fn adjust_f64(
     value: &mut f64,
@@ -465,7 +517,7 @@ fn adjust_f64(
     path: &Path,
     notices: &mut Vec<Notice>,
     report: bool,
-) -> bool {
+) {
     let found = *value;
     if !found.is_finite() {
         *value = default;
@@ -477,7 +529,7 @@ fn adjust_f64(
                 used: default.to_string(),
             });
         }
-        return false;
+        return;
     }
     if !(min..=max).contains(&found) {
         let clamped = found.clamp(min, max);
@@ -492,13 +544,10 @@ fn adjust_f64(
                 max: max.to_string(),
             });
         }
-        return false;
     }
-    true
 }
 
 /// Bring an integer setting into range, reporting what changed.
-/// Returns whether the file may be saved over.
 fn adjust_i64(
     value: &mut i64,
     min: i64,
@@ -506,7 +555,7 @@ fn adjust_i64(
     key: &str,
     path: &Path,
     notices: &mut Vec<Notice>,
-) -> bool {
+) {
     let found = *value;
     if !(min..=max).contains(&found) {
         let clamped = found.clamp(min, max);
@@ -519,9 +568,7 @@ fn adjust_i64(
             min: min.to_string(),
             max: max.to_string(),
         });
-        return false;
     }
-    true
 }
 
 #[cfg(test)]
@@ -543,12 +590,16 @@ mod tests {
     fn missing_file_loads_defaults_and_can_save() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let (store, notices) = ConfigStore::load(path.clone());
+        let (mut store, notices) = ConfigStore::load(path.clone());
         assert_eq!(notices, Vec::new());
         assert_eq!(store.config, Config::default());
-        assert!(store.save_allowed);
-        assert_eq!(store.save(), None);
-        assert!(path.exists(), "saving creates the file");
+        assert!(store.editable());
+        assert_eq!(store.set_font_size(14.0), None);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[font]\nsize = 14.0\n",
+            "only the changed key is written"
+        );
     }
 
     #[test]
@@ -556,10 +607,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         fs::write(&path, "this is [ not toml").unwrap();
-        let (store, notices) = ConfigStore::load(path.clone());
+        let (mut store, notices) = ConfigStore::load(path.clone());
         assert_eq!(notices, vec![Notice::ConfigInvalid { path: path.clone() }]);
-        assert!(!store.save_allowed);
-        assert_eq!(store.save(), None, "saving is refused");
+        assert!(!store.editable());
+        assert_eq!(
+            store.set_font_size(14.0),
+            Some(Notice::ConfigSaveFailed { path: path.clone() }),
+            "writing is refused"
+        );
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             "this is [ not toml",
@@ -586,7 +641,7 @@ mod tests {
 
     #[test]
     fn unknown_keys_are_reported_and_known_keys_still_apply() {
-        let (store, notices, dir) = load(
+        let (mut store, notices, dir) = load(
             "future_option = 1\n\n[loudness]\nenabled = false\ntaget_lufs = -14.0\n\n[font]\nsize = 14\nfamly = \"Menlo\"\n",
         );
         assert!(!store.config.loudness.enabled, "the known key applies");
@@ -602,9 +657,10 @@ mod tests {
             }]
         );
 
-        // Saving keeps the unknown keys for the build that knows them.
-        assert!(store.save_allowed);
-        assert_eq!(store.save(), None);
+        // Writing a key keeps the unknown keys for the build
+        // that knows them.
+        assert!(store.editable());
+        assert_eq!(store.set_font_size(15.0), None);
         let text = fs::read_to_string(dir.path().join("config.toml")).unwrap();
         assert!(text.contains("future_option"), "saved text: {text}");
         assert!(text.contains("taget_lufs"), "saved text: {text}");
@@ -627,7 +683,7 @@ mod tests {
                     max: "-6".to_owned(),
                 }]
             );
-            assert!(!store.save_allowed, "the written value stays on disk");
+            assert!(store.editable(), "an explicit change may overwrite");
         }
 
         // The bounds themselves are accepted as written.
@@ -648,7 +704,7 @@ mod tests {
             );
             assert_eq!(notices.len(), 1);
             assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
-            assert!(!store.save_allowed);
+            assert!(store.editable());
         }
     }
     #[test]
@@ -659,7 +715,7 @@ mod tests {
             ));
             assert_eq!(notices, Vec::new());
             assert_eq!(store.config.loudness.target_lufs, used);
-            assert!(!store.save_allowed, "the written value stays on disk");
+            assert!(store.editable(), "an explicit change may overwrite");
         }
     }
     #[test]
@@ -705,7 +761,7 @@ mod tests {
                 },
             ]
         );
-        assert!(!store.save_allowed, "the written values stay on disk");
+        assert!(store.editable(), "an explicit change may overwrite");
 
         let (store, notices, _dir) = load("[font]\nsize = 8\nweight = 50\n");
         assert_eq!(store.config.font.size, FontConfig::MIN_SIZE);
@@ -719,7 +775,7 @@ mod tests {
         assert_eq!(store.config.font.size, FontConfig::DEFAULT_SIZE);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
-        assert!(!store.save_allowed);
+        assert!(store.editable());
     }
 
     #[test]
@@ -728,12 +784,12 @@ mod tests {
         assert_eq!(store.config.font.family, None);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
-        assert!(!store.save_allowed);
+        assert!(store.editable());
 
         let (store, notices, _dir) = load("[font]\nfamily = \" Menlo \"\n");
         assert_eq!(store.config.font.family.as_deref(), Some("Menlo"));
         assert_eq!(notices, Vec::new());
-        assert!(!store.save_allowed, "the written value stays on disk");
+        assert!(store.editable(), "an explicit change may overwrite");
     }
 
     #[test]
@@ -745,13 +801,13 @@ mod tests {
         let (store, notices, _dir) = load("[audio]\nresampling = \"sinc\"\n");
         assert_eq!(store.config.audio.resampling(), Resampling::Sinc);
         assert_eq!(notices, Vec::new());
-        assert!(store.save_allowed);
+        assert!(store.editable());
 
         let (store, notices, _dir) = load("[audio]\nresampling = \"cubic\"\n");
         assert_eq!(store.config.audio.resampling(), Resampling::Linear);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
-        assert!(!store.save_allowed);
+        assert!(store.editable());
     }
 
     #[test]
@@ -771,7 +827,7 @@ mod tests {
                 .iter()
                 .all(|notice| matches!(notice, Notice::ConfigValueInvalid { .. }))
         );
-        assert!(!store.save_allowed, "the written values stay on disk");
+        assert!(store.editable(), "an explicit change may overwrite");
     }
 
     #[test]
@@ -781,6 +837,41 @@ mod tests {
         assert_eq!(store.config.font.size, 14.0, "other tables still apply");
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
-        assert!(!store.save_allowed);
+        assert!(store.editable());
+    }
+
+    #[test]
+    fn writing_a_key_preserves_comments_and_other_keys() {
+        let (mut store, notices, dir) = load(
+            "# my comment\n\n[font]\nsize = 14 # bigger\n\n[audio]\nresampling = \"linear\"\n",
+        );
+        assert_eq!(notices, Vec::new());
+        assert_eq!(store.set_resampling(Resampling::Sinc), None);
+        let text = fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(text.contains("# my comment"), "saved text: {text}");
+        assert!(text.contains("size = 14 # bigger"), "saved text: {text}");
+        assert!(text.contains("resampling = \"sinc\""), "saved text: {text}");
+        assert!(!text.contains("target_lufs"), "no defaults written: {text}");
+        assert!(!text.contains("weight"), "no defaults written: {text}");
+    }
+
+    #[test]
+    fn an_explicit_change_overwrites_an_adjusted_value() {
+        // size = 20 clamps to 16 on load; changing it in the
+        // settings screen writes the new value over the 20.
+        let (mut store, _notices, dir) = load("[font]\nsize = 20\n");
+        assert_eq!(store.config.font.size, 16.0);
+        assert_eq!(store.set_font_size(15.0), None);
+        let text = fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(text.contains("size = 15.0"), "saved text: {text}");
+    }
+
+    #[test]
+    fn clearing_the_family_removes_the_key() {
+        let (mut store, _notices, dir) = load("[font]\nfamily = \"Menlo\"\nsize = 14\n");
+        assert_eq!(store.set_font_family(None), None);
+        let text = fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(!text.contains("family"), "saved text: {text}");
+        assert!(text.contains("size = 14"), "saved text: {text}");
     }
 }
