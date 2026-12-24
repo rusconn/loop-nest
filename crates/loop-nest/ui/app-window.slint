@@ -4,6 +4,7 @@ import { TrackList, TrackRow } from "track-list.slint";
 import { PlayerPill } from "player.slint";
 import { Toolbar } from "toolbar.slint";
 import { Notice, DropOverlay } from "overlays.slint";
+import { SettingsPanel } from "settings.slint";
 
 export component AppWindow inherits Window {
     title: "LoopNest";
@@ -75,6 +76,15 @@ export component AppWindow inherits Window {
     // field is merely open.
     in-out property <bool> search-field-focused: false;
     in-out property <int> search-focus-request: 0;
+    // The settings screen replaces the track list while open.
+    in-out property <bool> settings-open: false;
+    in property <bool> settings-editable: true;
+    in-out property <bool> cfg-loudness-enabled: true;
+    in-out property <float> cfg-target-lufs: -18;
+    in-out property <bool> cfg-resampling-high: false;
+    in-out property <float> cfg-font-size: 13;
+    in-out property <float> cfg-font-weight: 600;
+    in property <string> app-version: "";
 
     callback volume-changed(float);
     callback volume-released(float);
@@ -99,6 +109,14 @@ export component AppWindow inherits Window {
     callback open-folder();
     callback add-files();
     callback dismiss-notice();
+    callback cfg-loudness-toggled(bool);
+    callback cfg-target-released(float);
+    callback cfg-resampling-selected(bool);
+    callback cfg-size-changed(float);
+    callback cfg-size-released(float);
+    callback cfg-weight-changed(float);
+    callback cfg-weight-released(float);
+    callback open-config();
     callback notice-hover-changed(bool);
 
     // Keyboard steps apply like a slider drag's changed, but
@@ -155,6 +173,10 @@ export component AppWindow inherits Window {
         has-track: root.has-track;
         suspend: root.search-open && root.search-field-focused;
         search-open: root.search-open;
+        settings-open: root.settings-open;
+        close-settings => {
+            root.settings-open = false;
+        }
         find => {
             root.open-search();
         }
@@ -189,14 +211,21 @@ export component AppWindow inherits Window {
                 search-selection-request: root.search-selection-request;
                 open-folder => { root.open-folder(); }
                 add-files => { root.add-files(); }
+                settings-open: root.settings-open;
                 open-search => { root.open-search(); }
+                toggle-settings => {
+                    root.settings-open = !root.settings-open;
+                    if root.settings-open {
+                        root.close-search();
+                    }
+                }
                 close-search => { root.close-search(); }
                 search-edited(q) => { root.search-edited(q); }
                 search-accepted => { root.search-accepted(); }
                 search-edit-key(k, shift, anchor, cursor) => { root.search-edit-key(k, shift, anchor, cursor); }
             }
 
-            TrackList {
+            if !root.settings-open: TrackList {
                 vertical-stretch: 1;
                 tracks: root.tracks;
                 current-index: root.current-index;
@@ -207,6 +236,27 @@ export component AppWindow inherits Window {
                 scrolled => {
                     root.scrolled();
                 }
+            }
+
+            if root.settings-open: settings-panel := SettingsPanel {
+                vertical-stretch: 1;
+                editable: root.settings-editable;
+                scroll-active <=> root.scroll-active;
+                scrolled => { root.scrolled(); }
+                loudness-enabled <=> root.cfg-loudness-enabled;
+                target-lufs <=> root.cfg-target-lufs;
+                resampling-high <=> root.cfg-resampling-high;
+                font-size <=> root.cfg-font-size;
+                font-weight <=> root.cfg-font-weight;
+                version: root.app-version;
+                loudness-toggled(v) => { root.cfg-loudness-toggled(v); }
+                target-released(v) => { root.cfg-target-released(v); }
+                resampling-selected(v) => { root.cfg-resampling-selected(v); }
+                size-changed(v) => { root.cfg-size-changed(v); }
+                size-released(v) => { root.cfg-size-released(v); }
+                weight-changed(v) => { root.cfg-weight-changed(v); }
+                weight-released(v) => { root.cfg-weight-released(v); }
+                open-config => { root.open-config(); }
             }
 
             VerticalLayout {

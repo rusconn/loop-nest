@@ -81,7 +81,8 @@ export component SeekBar inherits Rectangle {
     property <length> track-inset: 6px;
     property <length> track-w: max(root.width - 12px, 0px);
     property <float> fraction: root.maximum > 0 ? clamp(root.value / root.maximum, 0, 1) : 0;
-    // Loop tags can point past the track end; clamp the colored region to the bar.
+    // Loop tags can point past the track end; clamp the colored
+    // region to the bar.
     property <float> loop-start-fraction: root.maximum > 0 ? clamp(root.loop-start / root.maximum, 0, 1) : 0;
     property <float> loop-end-fraction: root.maximum > 0 ? clamp(root.loop-end / root.maximum, 0, 1) : 0;
 
@@ -295,6 +296,7 @@ export component ShortcutKeys inherits FocusScope {
     // A search field is open somewhere in the window: Esc
     // closes it even while the shortcuts are not suspended.
     in property <bool> search-open: false;
+    in property <bool> settings-open: false;
     callback seek-relative(float);
     callback step-volume(float);
     callback step-pitch(float);
@@ -302,6 +304,7 @@ export component ShortcutKeys inherits FocusScope {
     callback toggle-mute();
     callback find();
     callback close-search();
+    callback close-settings();
     // Plain up/down arrows: only the popups use them, to step
     // the very control they host.
     callback plain-step(float);
@@ -319,6 +322,10 @@ export component ShortcutKeys inherits FocusScope {
         // out of the field's own key scope.
         if root.search-open && event.text == Key.Escape {
             root.close-search();
+            return accept;
+        }
+        if root.settings-open && event.text == Key.Escape {
+            root.close-settings();
             return accept;
         }
         if root.suspend || !root.has-track {

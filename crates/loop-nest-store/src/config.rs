@@ -187,6 +187,27 @@ impl ConfigStore {
         self.editable
     }
 
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Create the file with a commented-out template of the
+    /// current defaults when it does not exist yet, so the
+    /// "open config file" action always has something to
+    /// open. An existing file is left alone.
+    #[must_use]
+    pub fn ensure_file(&self) -> Option<Notice> {
+        if self.path.exists() {
+            return None;
+        }
+        fileio::write_preserving_symlink(&self.path, TEMPLATE.as_bytes())
+            .err()
+            .map(|_| Notice::ConfigSaveFailed {
+                path: self.path.clone(),
+            })
+    }
+
     /// The setters below change one setting and write just
     /// that key back, preserving the rest of the file —
     /// comments, formatting and unknown keys included — so a
@@ -570,6 +591,24 @@ fn adjust_i64(
         });
     }
 }
+
+/// The commented-out defaults written by `ensure_file`: every
+/// setting at its default, inactive until uncommented.
+const TEMPLATE: &str = "# LoopNest settings. Write only the settings you want to
+# change; anything left out keeps its default.
+
+# [loudness]
+# enabled = true
+# target_lufs = -18.0
+
+# [font]
+# family = \"Menlo\"
+# size = 13.0
+# weight = 600
+
+# [audio]
+# resampling = \"linear\"
+";
 
 #[cfg(test)]
 mod tests {

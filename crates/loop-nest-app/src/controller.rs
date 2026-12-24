@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use loop_nest_audio::{Error, normalization_gain};
-use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
+use loop_nest_core::{Pitch, PlaybackState, Resampling, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore,
+    CacheStore, Config, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore,
     WindowGeometry, app_paths,
 };
 
@@ -81,6 +81,51 @@ impl Controller {
     #[must_use]
     pub fn font_config(&self) -> &FontConfig {
         &self.config.config.font
+    }
+
+    /// The app-wide settings, for the settings screen.
+    #[must_use]
+    pub fn config(&self) -> &Config {
+        &self.config.config
+    }
+
+    /// Whether settings may be written back: false when the
+    /// config file could not be parsed, so the screen shows
+    /// the settings read-only.
+    #[must_use]
+    pub fn config_editable(&self) -> bool {
+        self.config.editable()
+    }
+
+    pub fn set_loudness_enabled(&mut self, enabled: bool) -> Option<Notice> {
+        self.config.set_loudness_enabled(enabled)
+    }
+
+    pub fn set_target_lufs(&mut self, target_lufs: f64) -> Option<Notice> {
+        self.config.set_target_lufs(target_lufs)
+    }
+
+    pub fn set_font_family(&mut self, family: Option<String>) -> Option<Notice> {
+        self.config.set_font_family(family)
+    }
+
+    pub fn set_font_size(&mut self, size: f64) -> Option<Notice> {
+        self.config.set_font_size(size)
+    }
+
+    pub fn set_font_weight(&mut self, weight: i64) -> Option<Notice> {
+        self.config.set_font_weight(weight)
+    }
+
+    pub fn set_resampling(&mut self, resampling: Resampling) -> Option<Notice> {
+        self.config.set_resampling(resampling)
+    }
+
+    /// The config file's path, creating it with a commented
+    /// template first when it does not exist, for the
+    /// "open config file" action.
+    pub fn ensure_config_file(&self) -> (PathBuf, Option<Notice>) {
+        (self.config.path().to_path_buf(), self.config.ensure_file())
     }
 
     #[must_use]

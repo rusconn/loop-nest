@@ -8,6 +8,7 @@ import { RoundButton } from "widgets.slint";
 export component Toolbar inherits VerticalLayout {
     in property <bool> search-open: false;
     in property <bool> search-active: false;
+    in property <bool> settings-open: false;
     in-out property <string> search-query: "";
     in-out property <bool> search-field-focused: false;
     in property <int> search-focus-request: 0;
@@ -17,6 +18,7 @@ export component Toolbar inherits VerticalLayout {
     callback open-folder();
     callback add-files();
     callback open-search();
+    callback toggle-settings();
     callback close-search();
     callback search-edited(string);
     callback search-accepted();
@@ -46,6 +48,14 @@ export component Toolbar inherits VerticalLayout {
             active: root.search-active;
             clicked => {
                 root.open-search();
+            }
+        }
+
+        RoundButton {
+            icon: @image-url("icons/settings.svg");
+            active: root.settings-open;
+            clicked => {
+                root.toggle-settings();
             }
         }
     }
@@ -136,6 +146,7 @@ export component Toolbar inherits VerticalLayout {
                         color: Palette.foreground;
                         selection-background-color: Palette.accent-strong;
                         selection-foreground-color: Palette.foreground;
+                        single-line: true;
                         vertical-alignment: center;
                         text <=> root.search-query;
 

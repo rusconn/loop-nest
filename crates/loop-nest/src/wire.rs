@@ -11,7 +11,7 @@ use std::{
 use slint::{ComponentHandle, Timer, TimerMode, VecModel};
 
 use loop_nest_app::Controller;
-use loop_nest_core::{Pitch, Volume};
+use loop_nest_core::{Pitch, Resampling, Volume};
 
 use crate::{
     AppWindow, TrackRow, geometry,
@@ -543,7 +543,8 @@ pub(crate) fn wire_drop(
                 WindowEvent::ModifiersChanged(changed) => {
                     modifiers.set(changed.state());
                 }
-                // Ctrl-[ closes the search field, as Esc does.
+                // Ctrl-[ closes the search field or the settings
+                // screen, as Esc does.
                 // The focused text field accepts the key before
                 // it can bubble to the search row's key scope, so
                 // it is intercepted here, below Slint (where the
@@ -558,10 +559,12 @@ pub(crate) fn wire_drop(
                         },
                     ..
                 } if text.as_str() == "[" && modifiers.get().control_key() => {
-                    if let Some(window) = weak.upgrade()
-                        && window.get_search_open()
-                    {
-                        window.set_search_open(false);
+                    if let Some(window) = weak.upgrade() {
+                        if window.get_search_open() {
+                            window.set_search_open(false);
+                        } else if window.get_settings_open() {
+                            window.set_settings_open(false);
+                        }
                     }
                 }
                 WindowEvent::HoveredFile(_) => {
@@ -608,4 +611,118 @@ pub(crate) fn wire_drop(
             EventResult::Propagate
         }
     });
+}
+
+/// The settings screen: values initialize from the config,
+/// changes apply at once and save on release (sliders) or
+/// immediately (toggle, choice, family on Enter). Font
+/// changes preview live through the window's font properties.
+pub(crate) fn wire_settings_screen(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    notifier: &Rc<Notifier>,
+) {
+    sync_settings_screen(window, controller);
+
+    let show = {
+        let window = window.as_weak();
+        let notifier = notifier.clone();
+        move |notice: Option<loop_nest_store::Notice>| {
+            if let (Some(notice), Some(window)) = (notice, window.upgrade()) {
+                notifier.show(&window, &notice.to_string());
+            }
+        }
+    };
+
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_cfg_loudness_toggled(move |enabled| {
+            show(controller.borrow_mut().set_loudness_enabled(enabled));
+        });
+    }
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_cfg_target_released(move |target| {
+            show(controller.borrow_mut().set_target_lufs(f64::from(target)));
+        });
+    }
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_cfg_resampling_selected(move |high| {
+            let resampling = if high {
+                Resampling::Sinc
+            } else {
+                Resampling::Linear
+            };
+            show(controller.borrow_mut().set_resampling(resampling));
+        });
+    }
+    wire_settings_font(window, controller, &show);
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_open_config(move || {
+            let (path, notice) = controller.borrow().ensure_config_file();
+            show(notice);
+            platform::open_file(&path);
+        });
+    }
+}
+
+fn sync_settings_screen(window: &AppWindow, controller: &Rc<RefCell<Controller>>) {
+    let controller = controller.borrow();
+    let config = controller.config();
+    window.set_settings_editable(controller.config_editable());
+    window.set_cfg_loudness_enabled(config.loudness.enabled);
+    #[allow(clippy::cast_possible_truncation)]
+    window.set_cfg_target_lufs(config.loudness.target_lufs as f32);
+    window.set_cfg_resampling_high(config.audio.resampling() == Resampling::Sinc);
+    #[allow(clippy::cast_possible_truncation)]
+    window.set_cfg_font_size(config.font.size as f32);
+    #[allow(clippy::cast_precision_loss)]
+    window.set_cfg_font_weight(config.font.weight as f32);
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
+}
+
+fn wire_settings_font(
+    window: &AppWindow,
+    controller: &Rc<RefCell<Controller>>,
+    show: &(impl Fn(Option<loop_nest_store::Notice>) + Clone + 'static),
+) {
+    let show = show.clone();
+    {
+        let window_weak = window.as_weak();
+        window.on_cfg_size_changed(move |size| {
+            if let Some(window) = window_weak.upgrade() {
+                window.set_ui_font_size(size);
+            }
+        });
+    }
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_cfg_size_released(move |size| {
+            show(controller.borrow_mut().set_font_size(f64::from(size)));
+        });
+    }
+    {
+        let window_weak = window.as_weak();
+        window.on_cfg_weight_changed(move |weight| {
+            if let Some(window) = window_weak.upgrade() {
+                #[allow(clippy::cast_possible_truncation)]
+                window.set_ui_font_weight(weight as i32);
+            }
+        });
+    }
+    {
+        let controller = controller.clone();
+        let show = show.clone();
+        window.on_cfg_weight_released(move |weight| {
+            #[allow(clippy::cast_possible_truncation)]
+            show(controller.borrow_mut().set_font_weight(weight as i64));
+        });
+    }
 }

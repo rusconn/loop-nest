@@ -95,6 +95,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire::wire_transport(&window, &controller, &notifier, &tick);
 
     wire::wire_settings(&window, &controller, &notifier);
+    wire::wire_settings_screen(&window, &controller, &notifier);
 
     wire::wire_openers(&window, &controller, &model, &notifier, &tick);
 

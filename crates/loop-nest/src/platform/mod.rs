@@ -32,3 +32,26 @@ pub(crate) enum MediaWindow {
     /// without one) and no handle elsewhere.
     Ready(Option<*mut c_void>),
 }
+
+/// Open a file with the OS default application.
+pub(crate) fn open_file(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(path);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", ""]).arg(path);
+        command
+    };
+    #[cfg(target_os = "linux")]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path);
+        command
+    };
+    let _ = command.spawn();
+}
