@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The default loudness normalization target is now -16 LUFS instead of -18, closer to the level other apps play at
+- `target_lufs` in `config.toml` is now clamped to [-24, -10]
 
 ## [0.13.1] - 2026-12-23
 

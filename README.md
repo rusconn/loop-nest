@@ -99,7 +99,7 @@ Default values:
 ```toml
 [loudness]
 enabled = true
-target_lufs = -16.0 # clamped to [-30, -6]
+target_lufs = -16.0 # clamped to [-24, -10]
 
 [font]
 # family = "Menlo" # macOS

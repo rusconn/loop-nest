@@ -33,15 +33,15 @@ pub struct LoudnessConfig {
     /// and no measurement happens.
     pub enabled: bool,
     /// The integrated loudness playback is leveled to, in LUFS.
-    /// Clamped to -30..=-6 on load.
+    /// Clamped to -24..=-10 on load.
     pub target_lufs: f64,
     pub unknown: toml::Table,
 }
 
 impl LoudnessConfig {
     pub const DEFAULT_TARGET_LUFS: f64 = -16.0;
-    pub const MIN_TARGET_LUFS: f64 = -30.0;
-    pub const MAX_TARGET_LUFS: f64 = -6.0;
+    pub const MIN_TARGET_LUFS: f64 = -24.0;
+    pub const MAX_TARGET_LUFS: f64 = -10.0;
 }
 
 impl Default for LoudnessConfig {
@@ -544,7 +544,7 @@ mod tests {
 
     #[test]
     fn target_lufs_is_clamped_to_the_supported_range() {
-        for (written, used) in [(-40.0, -30.0), (18.0, -6.0)] {
+        for (written, used) in [(-40.0, -24.0), (18.0, -10.0)] {
             let (store, notices, dir) = load(&format!("[loudness]\ntarget_lufs = {written}\n"));
             assert_eq!(store.config.loudness.target_lufs, used);
             assert_eq!(
@@ -554,14 +554,14 @@ mod tests {
                     key: "loudness.target_lufs".to_owned(),
                     found: written.to_string(),
                     used: used.to_string(),
-                    min: "-30".to_owned(),
-                    max: "-6".to_owned(),
+                    min: "-24".to_owned(),
+                    max: "-10".to_owned(),
                 }]
             );
         }
 
         // The bounds themselves are accepted as written.
-        for bound in [-30.0, -6.0] {
+        for bound in [-24.0, -10.0] {
             let (store, notices, _dir) = load(&format!("[loudness]\ntarget_lufs = {bound}\n"));
             assert_eq!(notices, Vec::new());
             assert_eq!(store.config.loudness.target_lufs, bound);
@@ -582,7 +582,7 @@ mod tests {
     }
     #[test]
     fn target_adjustment_is_silent_when_normalization_is_disabled() {
-        for (written, used) in [("18", -6.0), ("nan", LoudnessConfig::DEFAULT_TARGET_LUFS)] {
+        for (written, used) in [("18", -10.0), ("nan", LoudnessConfig::DEFAULT_TARGET_LUFS)] {
             let (store, notices, _dir) = load(&format!(
                 "[loudness]\nenabled = false\ntarget_lufs = {written}\n"
             ));
