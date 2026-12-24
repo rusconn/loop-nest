@@ -28,9 +28,6 @@ pub enum Notice {
         found: String,
         used: String,
     },
-    ConfigSaveFailed {
-        path: PathBuf,
-    },
     TracksUnreadable {
         path: PathBuf,
     },
@@ -100,9 +97,6 @@ impl fmt::Display for Notice {
                     "{}: {key} is {found}, which is not a usable value; using {used}",
                     path.display()
                 )
-            }
-            Self::ConfigSaveFailed { path } => {
-                write!(f, "could not save settings to {}", path.display())
             }
             Self::TracksUnreadable { path } => {
                 write!(

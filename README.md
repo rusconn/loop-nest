@@ -87,7 +87,7 @@ Two files are yours to touch:
 
 ### config.toml
 
-App-wide settings. Read at startup; restart LoopNest to apply changes. Write only the settings you want to change; anything left out keeps its default. The file is only created once there is something to save, so create it yourself to change a setting.
+App-wide settings. Read at startup; restart LoopNest to apply changes. Write only the settings you want to change; anything left out keeps its default. LoopNest never creates the file, so create it yourself to change a setting.
 
 | Platform      | Path                                                                  |
 | ------------- | --------------------------------------------------------------------- |

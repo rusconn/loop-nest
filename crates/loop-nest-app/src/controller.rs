@@ -33,7 +33,7 @@ impl Controller {
     #[must_use]
     pub fn start() -> Option<Self> {
         let paths = app_paths()?;
-        let (config, config_notices) = ConfigStore::load(paths.config_file);
+        let (config, config_notices) = ConfigStore::load(&paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
         let state = StateStore::load(paths.state_file);
         let mut cache = CacheStore::load(paths.cache_file);
@@ -496,7 +496,7 @@ mod tests {
 
     fn controller(tracks: TracksStore, state: StateStore) -> Controller {
         Controller {
-            config: ConfigStore::load(PathBuf::from("/nonexistent/config.toml")).0,
+            config: ConfigStore::load(Path::new("/nonexistent/config.toml")).0,
             tracks,
             state,
             cache: CacheStore::load(PathBuf::from("/nonexistent/cache.json")),

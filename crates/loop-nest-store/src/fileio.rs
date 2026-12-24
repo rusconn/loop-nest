@@ -17,19 +17,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
-/// Like [`write_atomic`], but when `path` is a symlink the write lands on its
-/// target, so the link survives.
-pub fn write_preserving_symlink(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let is_symlink =
-        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink());
-    if is_symlink {
-        let target = fs::canonicalize(path)?;
-        write_atomic(&target, bytes)
-    } else {
-        write_atomic(path, bytes)
-    }
-}
-
 fn tmp_path(path: &Path) -> PathBuf {
     append_to_file_name(path, ".tmp")
 }
