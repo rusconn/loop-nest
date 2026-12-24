@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The default loudness normalization target is now -16 LUFS instead of -18, closer to the level other apps play at
+
 ## [0.13.1] - 2026-12-23
 
 ### Fixed

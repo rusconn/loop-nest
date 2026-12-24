@@ -39,7 +39,7 @@ pub struct LoudnessConfig {
 }
 
 impl LoudnessConfig {
-    pub const DEFAULT_TARGET_LUFS: f64 = -18.0;
+    pub const DEFAULT_TARGET_LUFS: f64 = -16.0;
     pub const MIN_TARGET_LUFS: f64 = -30.0;
     pub const MAX_TARGET_LUFS: f64 = -6.0;
 }
