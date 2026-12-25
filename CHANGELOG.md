@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The toolbar and player were redesigned for a cleaner look: grouped import buttons, an always-visible search field, and a wider seek bar that shows the time in a bubble on hover instead of at rest
+
 ## [0.13.2] - 2026-12-24
 
 ### Changed

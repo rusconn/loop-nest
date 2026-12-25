@@ -1,5 +1,5 @@
 import { Palette } from "theme.slint";
-import { RoundButton, ShortcutKeys } from "widgets.slint";
+import { ShortcutKeys } from "widgets.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { PlayerPill } from "player.slint";
 import { Toolbar } from "toolbar.slint";
@@ -64,17 +64,20 @@ export component AppWindow inherits Window {
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
     in-out property <bool> scroll-active: false;
-    // The search field replaces the button row while open. The
-    // filter itself outlives the field: it stays in effect (and
-    // the search button stays lit) until the query is emptied.
-    in-out property <bool> search-open: false;
-    in property <bool> search-active: false;
+    // The search field is always visible in the toolbar. The
+    // filter stays in effect until the query is emptied.
     in-out property <string> search-query: "";
     // Whether the search field itself has the focus: the window
-    // shortcuts are suspended only then, not for as long as the
-    // field is merely open.
+    // shortcuts are suspended only then.
     in-out property <bool> search-field-focused: false;
     in-out property <int> search-focus-request: 0;
+    in-out property <int> search-blur-request: 0;
+    // The search pill's window geometry, mirrored from the
+    // toolbar for the click-outside check in Rust.
+    in-out property <length> search-x: 0;
+    in-out property <length> search-y: 0;
+    in-out property <length> search-width: 0;
+    in-out property <length> search-height: 0;
 
     callback volume-changed(float);
     callback volume-released(float);
@@ -122,16 +125,8 @@ export component AppWindow inherits Window {
         root.pitch-stepped(v);
     }
 
-    function open-search() {
-        if root.search-open {
-            root.search-focus-request += 1;
-        } else {
-            root.search-open = true;
-        }
-    }
-
-    function close-search() {
-        root.search-open = false;
+    function focus-search() {
+        root.search-focus-request += 1;
     }
 
     // The selection to restore in the search field after a
@@ -141,25 +136,18 @@ export component AppWindow inherits Window {
     in-out property <int> search-selection-cursor: 0;
     in-out property <int> search-selection-request: 0;
 
-    // However the field was closed (Esc, the close button, or
-    // the Rust side for Ctrl-[), focus returns to the key scope
-    // so the window shortcuts are live again.
-    changed search-open => {
-        if !root.search-open {
-            root.search-field-focused = false;
-            key-scope.focus();
-        }
+    // However the field was left (Esc, Enter, or Ctrl-[ from
+    // the Rust side), focus returns to the key scope so the
+    // window shortcuts are live again.
+    changed search-blur-request => {
+        key-scope.focus();
     }
 
     key-scope := ShortcutKeys {
         has-track: root.has-track;
-        suspend: root.search-open && root.search-field-focused;
-        search-open: root.search-open;
+        suspend: root.search-field-focused;
         find => {
-            root.open-search();
-        }
-        close-search => {
-            root.close-search();
+            root.focus-search();
         }
         seek-relative(d) => {
             root.seek-relative(d);
@@ -179,21 +167,23 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             Toolbar {
-                search-open: root.search-open;
-                search-active: root.search-active;
+                search-x <=> root.search-x;
+                search-y <=> root.search-y;
+                search-width <=> root.search-width;
+                search-height <=> root.search-height;
                 search-query <=> root.search-query;
                 search-field-focused <=> root.search-field-focused;
                 search-focus-request: root.search-focus-request;
+                search-blur-request: root.search-blur-request;
                 search-selection-anchor: root.search-selection-anchor;
                 search-selection-cursor: root.search-selection-cursor;
                 search-selection-request: root.search-selection-request;
                 open-folder => { root.open-folder(); }
                 add-files => { root.add-files(); }
-                open-search => { root.open-search(); }
-                close-search => { root.close-search(); }
                 search-edited(q) => { root.search-edited(q); }
                 search-accepted => { root.search-accepted(); }
                 search-edit-key(k, shift, anchor, cursor) => { root.search-edit-key(k, shift, anchor, cursor); }
+                search-blur => { root.search-blur-request += 1; }
             }
 
             TrackList {
@@ -212,6 +202,7 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
+                padding-top: 6px;
                 padding-bottom: 10px;
 
                 PlayerPill {
@@ -267,7 +258,8 @@ export component AppWindow inherits Window {
     Notice {
         x: 16px;
         width: parent.width - 32px;
-        // Above the player pill (48 px) and its bottom margin.
+        // Above the player pill and its margins (and the
+        // seek bubble, which reaches into the pill).
         y: parent.height - self.height - 66px;
         text: root.notice;
         shown: root.notice-visible;

@@ -14,7 +14,6 @@ export component SliderPopup inherits PopupWindow {
     in-out property <float> value: 0;
     in property <string> value-text: "";
     in property <image> action-icon;
-    in property <bool> action-active: false;
     callback changed(float);
     callback released(float);
     callback action-clicked();
@@ -31,8 +30,8 @@ export component SliderPopup inherits PopupWindow {
     forward-focus: keys;
     width: 44px;
     height: body.preferred-height + tail.height;
-    // Centered over the 28 px host button.
-    x: (28px - self.width) / 2;
+    // Centered over the 26 px host button.
+    x: (26px - self.width) / 2;
     y: -self.height;
 
     keys := ShortcutKeys {
@@ -95,8 +94,9 @@ export component SliderPopup inherits PopupWindow {
                     alignment: center;
 
                     IconButton {
+                        size: 26px;
+                        icon-size: 18px;
                         icon: root.action-icon;
-                        active: root.action-active;
                         clicked => {
                             root.action-clicked();
                         }

@@ -325,10 +325,9 @@ fn wire_pitch_stepped(
     });
 }
 
-/// Re-apply a query: filter the library and refresh the list
-/// and the search button's lit state.
+/// Re-apply a query: filter the library and refresh the list.
 pub(crate) fn apply_query(
-    window: &AppWindow,
+    _window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     query: &str,
@@ -336,7 +335,6 @@ pub(crate) fn apply_query(
     let mut controller = controller.borrow_mut();
     controller.set_query(query);
     model.set_vec(track_rows(&controller));
-    window.set_search_active(controller.is_filtering());
 }
 
 pub(crate) fn wire_search(
@@ -397,7 +395,7 @@ pub(crate) fn wire_search(
     });
 
     // Enter in the search field: play the first match (the UI
-    // has already closed the field by the time this runs).
+    // has already blurred the field by the time this runs).
     window.on_search_accepted({
         let controller = controller.clone();
         let notifier = notifier.clone();
@@ -488,6 +486,77 @@ pub(crate) fn wire_openers(
     });
 }
 
+/// The search field's winit-side handling: track the cursor
+/// for click-outside-to-blur, and intercept Ctrl-[ (the
+/// focused text field accepts the key before it can bubble
+/// to a key scope; below Slint the physical Control key also
+/// reports as itself, not as Slint's `meta`).
+fn handle_search_event(
+    window: &slint::Window,
+    weak: &slint::Weak<AppWindow>,
+    event: &slint::winit_030::winit::event::WindowEvent,
+    modifiers: &Cell<slint::winit_030::winit::keyboard::ModifiersState>,
+    cursor: &Cell<(f64, f64)>,
+) {
+    use slint::winit_030::winit::{
+        event::{ElementState, KeyEvent, MouseButton, WindowEvent},
+        keyboard::Key,
+    };
+
+    match event {
+        WindowEvent::CursorMoved { position, .. } => {
+            let scale = f64::from(window.scale_factor());
+            cursor.set((position.x / scale, position.y / scale));
+        }
+        // A click anywhere outside the search pill leaves the
+        // field, as Esc does; the click itself still lands
+        // where it was aimed.
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+            ..
+        } => {
+            if let Some(window) = weak.upgrade() {
+                blur_search_outside(&window, cursor.get());
+            }
+        }
+        WindowEvent::ModifiersChanged(changed) => {
+            modifiers.set(changed.state());
+        }
+        WindowEvent::KeyboardInput {
+            event:
+                KeyEvent {
+                    logical_key: Key::Character(text),
+                    state: ElementState::Pressed,
+                    ..
+                },
+            ..
+        } if text.as_str() == "[" && modifiers.get().control_key() => {
+            if let Some(window) = weak.upgrade()
+                && window.get_search_field_focused()
+            {
+                window.set_search_blur_request(window.get_search_blur_request() + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Blur the search field when a click lands outside its pill.
+fn blur_search_outside(window: &AppWindow, cursor: (f64, f64)) {
+    if !window.get_search_field_focused() {
+        return;
+    }
+    let (x, y) = cursor;
+    let left = f64::from(window.get_search_x());
+    let top = f64::from(window.get_search_y());
+    let right = left + f64::from(window.get_search_width());
+    let bottom = top + f64::from(window.get_search_height());
+    if x < left || x > right || y < top || y > bottom {
+        window.set_search_blur_request(window.get_search_blur_request() + 1);
+    }
+}
+
 // External file drops arrive as winit events (HoveredFile /
 // DroppedFile, one per file): Slint's DropArea only sees drags
 // that start inside the app in this version. The window's one
@@ -502,17 +571,14 @@ pub(crate) fn wire_drop(
 ) {
     use slint::winit_030::{
         EventResult, WinitWindowAccessor,
-        winit::{
-            event::{ElementState, KeyEvent, WindowEvent},
-            keyboard::{Key, ModifiersState},
-            window::Theme,
-        },
+        winit::{event::WindowEvent, keyboard::ModifiersState, window::Theme},
     };
 
     let pending: Rc<RefCell<Vec<PathBuf>>> = Rc::new(RefCell::new(Vec::new()));
     let timer = Rc::new(Timer::default());
     let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
     let themed = Rc::new(Cell::new(false));
+    let cursor = Rc::new(Cell::new((0.0_f64, 0.0_f64)));
     window.window().on_winit_window_event({
         let weak = window.as_weak();
         let pending = pending.clone();
@@ -522,6 +588,7 @@ pub(crate) fn wire_drop(
         let model = model.clone();
         let restorer = restorer.clone();
         let themed = themed.clone();
+        let cursor = cursor.clone();
         let tick = tick.clone();
         move |window, event| {
             // The filter runs before the event is handled (and
@@ -539,31 +606,8 @@ pub(crate) fn wire_drop(
                 });
                 platform::dress_window(window);
             }
+            handle_search_event(window, &weak, event, &modifiers, &cursor);
             match event {
-                WindowEvent::ModifiersChanged(changed) => {
-                    modifiers.set(changed.state());
-                }
-                // Ctrl-[ closes the search field, as Esc does.
-                // The focused text field accepts the key before
-                // it can bubble to the search row's key scope, so
-                // it is intercepted here, below Slint (where the
-                // physical Control key also reports as itself,
-                // not as Slint's `meta`).
-                WindowEvent::KeyboardInput {
-                    event:
-                        KeyEvent {
-                            logical_key: Key::Character(text),
-                            state: ElementState::Pressed,
-                            ..
-                        },
-                    ..
-                } if text.as_str() == "[" && modifiers.get().control_key() => {
-                    if let Some(window) = weak.upgrade()
-                        && window.get_search_open()
-                    {
-                        window.set_search_open(false);
-                    }
-                }
                 WindowEvent::HoveredFile(_) => {
                     if let Some(window) = weak.upgrade() {
                         window.set_drop_hover(true);

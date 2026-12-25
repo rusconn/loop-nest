@@ -8,12 +8,15 @@ export global Palette {
     out property <color> surface: #2b2b2b;
     out property <color> surface-raised: #3a3a3a;
     out property <color> border: #444444;
+    // The island outline: quieter than border, for the
+    // floating pills that should not draw a hard line.
+    out property <color> border-subtle: #333333;
     // Foreground, brightest to faintest.
-    out property <color> foreground: #eeeeee;
-    out property <color> foreground-dim: #9a9a9a;
-    out property <color> foreground-disabled: #666666;
+    out property <color> foreground: #e8e8e8;
+    out property <color> foreground-dim: #a3a3a3;
+    out property <color> foreground-disabled: #757575;
     // The accent blue: accent marks state, accent-strong fills.
-    out property <color> accent: #8bbdf9;
+    out property <color> accent: #93c2fa;
     out property <color> accent-strong: #5b8dd9;
     // Translucent wash over whatever is below (hover, drop).
     out property <color> overlay: #80808040;

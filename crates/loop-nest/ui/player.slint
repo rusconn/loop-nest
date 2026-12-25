@@ -2,8 +2,11 @@ import { Palette } from "theme.slint";
 import { IconButton, SeekBar } from "widgets.slint";
 import { SliderPopup } from "slider-popup.slint";
 
-// The player pill: transport button, seek bar, time readout,
-// and the volume/pitch popup buttons.
+// The player pill: transport button, seek bar, and the
+// volume/pitch popup buttons. No time readout at rest; while
+// the pointer is over the seek bar a bubble above the knob
+// shows the knob's time (the current position, or the drag
+// target while seeking).
 export component PlayerPill inherits Rectangle {
     in property <bool> playing: false;
     in property <bool> has-track: false;
@@ -32,11 +35,11 @@ export component PlayerPill inherits Rectangle {
     callback step-volume(float);
     callback step-pitch(float);
 
-    height: 44px;
+    height: 40px;
     background: Palette.background-deep;
     border-width: 1px;
-    border-color: Palette.border;
-    border-radius: 24px;
+    border-color: Palette.border-subtle;
+    border-radius: self.height / 2;
 
     function fmt-time(t: float) -> string {
         let total = max(round(t), 0);
@@ -46,12 +49,14 @@ export component PlayerPill inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 5px;
 
         IconButton {
+            size: 26px;
+            icon-size: 18px;
             icon: root.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
             enabled: root.has-track;
             clicked => {
@@ -60,10 +65,10 @@ export component PlayerPill inherits Rectangle {
         }
 
         Rectangle {
-            width: 2px;
+            width: 4px;
         }
 
-        SeekBar {
+        seek-bar := SeekBar {
             horizontal-stretch: 1;
             value <=> root.position;
             maximum: root.duration;
@@ -80,39 +85,12 @@ export component PlayerPill inherits Rectangle {
         }
 
         Rectangle {
-            width: 8px;
-        }
-
-        HorizontalLayout {
-            spacing: 2px;
-
-            Text {
-                text: root.fmt-time(root.position);
-                color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
-                height: 100%;
-                vertical-alignment: center;
-            }
-
-            Text {
-                text: "/";
-                color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
-                height: 100%;
-                vertical-alignment: center;
-            }
-
-            Text {
-                text: root.fmt-time(root.duration);
-                color: root.has-track ? Palette.foreground : Palette.foreground-disabled;
-                height: 100%;
-                vertical-alignment: center;
-            }
-        }
-
-        Rectangle {
-            width: 8px;
+            width: 4px;
         }
 
         IconButton {
+            size: 26px;
+            icon-size: 18px;
             icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
             enabled: root.has-track;
             clicked => {
@@ -165,11 +143,9 @@ export component PlayerPill inherits Rectangle {
         }
 
         IconButton {
+            size: 26px;
+            icon-size: 18px;
             icon: @image-url("icons/tuning-fork.svg");
-            // Blue while this track's pitch is off the default:
-            // the one saved setting that is otherwise invisible.
-            // The volume announces itself, so it stays plain.
-            active: root.pitch != 100;
             enabled: root.has-track;
             clicked => {
                 vol-popup.close();
@@ -183,7 +159,6 @@ export component PlayerPill inherits Rectangle {
                 value <=> root.pitch;
                 value-text: "\{round(root.pitch)}";
                 action-icon: @image-url("icons/tuning-fork.svg");
-                action-active: root.pitch != 100;
                 changed(v) => {
                     root.adjusting = true;
                     root.pitch-changed(v);
@@ -214,6 +189,37 @@ export component PlayerPill inherits Rectangle {
                     root.step-pitch(d);
                 }
             }
+        }
+    }
+
+    if seek-bar.hovered || root.seeking: Rectangle {
+        property <length> knob-center: seek-bar.x + seek-bar.knob-x;
+        width: bubble-text.preferred-width + 16px;
+        height: 20px;
+        x: clamp(self.knob-center - self.width / 2, 0px, root.width - self.width);
+        y: -14px;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.border-subtle;
+        border-radius: 6px;
+
+        bubble-text := Text {
+            width: 100%;
+            height: 100%;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.fmt-time(root.position);
+            color: Palette.foreground;
+            font-size: 11px;
+        }
+
+        Path {
+            width: 10px;
+            height: 6px;
+            x: clamp(parent.knob-center - parent.x - self.width / 2, 4px, parent.width - self.width - 4px);
+            y: parent.height - 1px;
+            fill: Palette.surface;
+            commands: "M 0 0 L 10 0 L 5 6 Z";
         }
     }
 }

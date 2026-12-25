@@ -39,7 +39,7 @@ export component TrackList inherits Rectangle {
 
                     Text {
                         text: track.title;
-                        color: track.index == root.current-index ? Palette.accent : Palette.foreground;
+                        color: (track.index == root.current-index ? Palette.accent : Palette.foreground).brighter(row-touch.has-hover ? 0.10 : 0);
                         horizontal-stretch: 1;
                         height: 100%;
                         vertical-alignment: center;
@@ -48,7 +48,7 @@ export component TrackList inherits Rectangle {
 
                     Text {
                         text: track.duration;
-                        color: Palette.foreground-dim;
+                        color: Palette.foreground-dim.brighter(row-touch.has-hover ? 0.2 : 0);
                         height: 100%;
                         vertical-alignment: center;
                     }

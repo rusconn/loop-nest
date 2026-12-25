@@ -1,188 +1,180 @@
 import { Palette } from "theme.slint";
 import { RoundButton } from "widgets.slint";
 
-// The top area: the button row, replaced by the search row
-// while search is open (same height, so the layout does not
-// jump). The filter itself outlives the field; closing only
-// hides the row.
-export component Toolbar inherits VerticalLayout {
-    in property <bool> search-open: false;
-    in property <bool> search-active: false;
+// The top area: the openers grouped in one island on the
+// left, the search field as another island on the right.
+// The search field is always visible; Esc and Ctrl-[ only
+// move the focus out of it, and the filter stays in effect
+// until the query is emptied.
+export component Toolbar inherits HorizontalLayout {
     in-out property <string> search-query: "";
     in-out property <bool> search-field-focused: false;
     in property <int> search-focus-request: 0;
+    in property <int> search-blur-request: 0;
     in property <int> search-selection-anchor: 0;
     in property <int> search-selection-cursor: 0;
     in property <int> search-selection-request: 0;
     callback open-folder();
     callback add-files();
-    callback open-search();
-    callback close-search();
     callback search-edited(string);
     callback search-accepted();
     callback search-edit-key(string, bool, int, int);
+    // Esc or Enter: leave the field (the root returns focus
+    // to the key scope).
+    callback search-blur();
+    // The search pill's place in the window, for the Rust
+    // side's click-outside-to-blur check.
+    in-out property <length> search-x: root.padding-left + 62px + root.spacing + spacer.width;
+    in-out property <length> search-y: root.padding-top;
+    in-out property <length> search-width: 160px;
+    in-out property <length> search-height: 34px;
 
-    if !root.search-open: HorizontalLayout {
-        alignment: space-evenly;
-        padding-top: 4px;
-        padding-bottom: 6px;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    spacing: 8px;
 
-        RoundButton {
-            icon: @image-url("icons/folder-fill.svg");
-            clicked => {
-                root.open-folder();
+    Rectangle {
+        width: 62px;
+        height: 34px;
+        border-radius: self.height / 2;
+        background: Palette.background-deep;
+        border-width: 1px;
+        border-color: Palette.border-subtle;
+
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 2px;
+
+            Rectangle {
+                width: 26px;
+
+                RoundButton {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 26px;
+                    icon-size: 16px;
+                    icon: @image-url("icons/folder-fill.svg");
+                    clicked => {
+                        root.open-folder();
+                    }
+                }
             }
-        }
 
-        RoundButton {
-            icon: @image-url("icons/files-fill.svg");
-            clicked => {
-                root.add-files();
-            }
-        }
+            Rectangle {
+                width: 26px;
 
-        RoundButton {
-            icon: @image-url("icons/search.svg");
-            active: root.search-active;
-            clicked => {
-                root.open-search();
+                RoundButton {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: 26px;
+                    icon-size: 16px;
+                    icon: @image-url("icons/files-fill.svg");
+                    clicked => {
+                        root.add-files();
+                    }
+                }
             }
         }
     }
 
-    // The search row takes the button row's place (same
-    // height, so the layout does not jump). Esc and
-    // Ctrl-[ close it, as does the close button; the
-    // filter stays in effect either way.
-    if root.search-open: FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape || (event.text == "[" && event.modifiers.meta) {
-                root.close-search();
-                return accept;
+    spacer := Rectangle {
+        horizontal-stretch: 1;
+    }
+
+    search-pill := Rectangle {
+        width: 160px;
+        height: 34px;
+        border-radius: self.height / 2;
+        background: Palette.background-deep;
+        border-width: field.has-focus ? 1.5px : 1px;
+        border-color: field.has-focus ? Palette.border : Palette.border-subtle;
+
+        TouchArea {
+            clicked => {
+                field.focus();
             }
-            reject
         }
 
-        HorizontalLayout {
-            padding-top: 4px;
-            padding-bottom: 6px;
-            padding-left: 16px;
-            padding-right: 16px;
-            spacing: 8px;
+        Image {
+            source: @image-url("icons/search.svg");
+            colorize: Palette.foreground;
+            width: 16px;
+            height: 16px;
+            x: 12px;
+            y: (parent.height - self.height) / 2;
+        }
 
-            Rectangle {
-                width: 34px;
-                height: 34px;
+        field := TextInput {
+            // Mirrors the root's request counters; a change
+            // applies the requested selection, focus, or blur
+            // (see the root properties).
+            property <int> selection-request: root.search-selection-request;
+            property <int> focus-request: root.search-focus-request;
+            property <int> blur-request: root.search-blur-request;
 
-                Image {
-                    source: @image-url("icons/search.svg");
-                    colorize: Palette.foreground-dim;
-                    width: 20px;
-                    height: 20px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
+            changed selection-request => {
+                self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
+            }
+            changed focus-request => {
+                self.focus();
+                self.select-all();
+            }
+            changed blur-request => {
+                self.clear-focus();
+            }
+            changed has-focus => {
+                root.search-field-focused = self.has-focus;
             }
 
-            // The pill is shorter than the row's other
-            // items, so it sits centered in a full-height
-            // slot.
-            Rectangle {
-                horizontal-stretch: 1;
-                height: 34px;
+            x: 34px;
+            width: parent.width - 46px;
+            height: 100%;
+            color: Palette.foreground;
+            // The cursor takes the selection color on some
+            // platforms; a raised surface keeps both quiet
+            // instead of blue.
+            selection-background-color: Palette.foreground-disabled;
+            selection-foreground-color: Palette.foreground;
+            vertical-alignment: center;
+            text <=> root.search-query;
 
-                Rectangle {
-                    width: 100%;
-                    height: 28px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 14px;
-                    background: Palette.surface;
-                    border-width: 1px;
-                    border-color: Palette.border;
-
-                    if root.search-query == "" && !field.has-focus: Text {
-                        x: 12px;
-                        height: 100%;
-                        text: "Search";
-                        color: Palette.foreground-dim;
-                        vertical-alignment: center;
-                    }
-
-                    field := TextInput {
-                    // Mirrors the root's request counter;
-                    // a change applies the requested
-                    // selection (see the root properties).
-                    property <int> selection-request: root.search-selection-request;
-
-                        changed selection-request => {
-                            self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
-                        }
-
-                    // Cmd+F on an already open field
-                    // focuses it again (see open-search).
-                    property <int> focus-request: root.search-focus-request;
-
-                        changed focus-request => {
-                            self.focus();
-                            self.select-all();
-                        }
-                        changed has-focus => {
-                            root.search-field-focused = self.has-focus;
-                        }
-
-                        x: 12px;
-                        width: parent.width - 24px;
-                        height: 100%;
-                        color: Palette.foreground;
-                        selection-background-color: Palette.accent-strong;
-                        selection-foreground-color: Palette.foreground;
-                        vertical-alignment: center;
-                        text <=> root.search-query;
-
-                        // The macOS text bindings (Ctrl-A/B/
-                    // D/E/F/H/K/T/W/Y; Slint reports the
-                    // physical Control key as `meta`) are
-                    // handled before the field sees the
-                    // key, and applied on the Rust side.
-                    // While an IME composition is active
-                    // the keys belong to the input method.
-                    key-pressed(event) => {
-                            if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
-                                && (event.text == "a" || event.text == "A"
-                                || event.text == "b" || event.text == "B"
-                                || event.text == "d" || event.text == "D"
-                                || event.text == "e" || event.text == "E"
-                                || event.text == "f" || event.text == "F"
-                                || event.text == "h" || event.text == "H"
-                                || event.text == "k" || event.text == "K"
-                                || event.text == "t" || event.text == "T"
-                                || event.text == "w" || event.text == "W"
-                                || event.text == "y" || event.text == "Y") {
-                                root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
-                                return accept;
-                            }
-                            reject
-                        }
-                        edited => {
-                            root.search-edited(self.text);
-                        }
-                        accepted => {
-                            root.close-search();
-                            root.search-accepted();
-                        }
-                        init => {
-                            self.focus();
-                            self.select-all();
-                        }
-                    }
+            // The macOS text bindings (Ctrl-A/B/D/E/F/H/K/T/W/Y;
+            // Slint reports the physical Control key as `meta`)
+            // are handled before the field sees the key, and
+            // applied on the Rust side. While an IME composition
+            // is active the keys belong to the input method.
+            // Esc leaves the field; Ctrl-[ arrives through the
+            // blur request instead (the winit hook in Rust).
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.search-blur();
+                    return accept;
                 }
+                if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
+                    && (event.text == "a" || event.text == "A"
+                    || event.text == "b" || event.text == "B"
+                    || event.text == "d" || event.text == "D"
+                    || event.text == "e" || event.text == "E"
+                    || event.text == "f" || event.text == "F"
+                    || event.text == "h" || event.text == "H"
+                    || event.text == "k" || event.text == "K"
+                    || event.text == "t" || event.text == "T"
+                    || event.text == "w" || event.text == "W"
+                    || event.text == "y" || event.text == "Y") {
+                    root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                    return accept;
+                }
+                reject
             }
-
-            RoundButton {
-                icon: @image-url("icons/close.svg");
-                clicked => {
-                    root.close-search();
-                }
+            edited => {
+                root.search-edited(self.text);
+            }
+            accepted => {
+                root.search-blur();
+                root.search-accepted();
             }
         }
     }

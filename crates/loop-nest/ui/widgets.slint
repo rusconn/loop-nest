@@ -1,22 +1,20 @@
 import { Palette } from "theme.slint";
 export component RoundButton inherits Rectangle {
     in property <image> icon;
-    // A toggled-on look, for a button whose feature stays in
-    // effect while its controls are elsewhere (the search button
-    // while a filter is active).
-    in property <bool> active: false;
+    in property <length> size: 34px;
+    in property <length> icon-size: 20px;
     callback clicked();
 
-    width: 34px;
-    height: 34px;
+    width: root.size;
+    height: root.size;
     border-radius: self.width / 2;
     background: touch.has-hover ? Palette.surface : transparent;
 
     Image {
         source: root.icon;
-        colorize: root.active ? Palette.accent : Palette.foreground;
-        width: 20px;
-        height: 20px;
+        colorize: Palette.foreground;
+        width: root.icon-size;
+        height: root.icon-size;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
@@ -32,22 +30,21 @@ export component RoundButton inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <bool> enabled: true;
-    // The same toggled-on look as RoundButton's: the icon turns
-    // blue while a non-default state is in effect.
-    in property <bool> active: false;
+    in property <length> size: 28px;
+    in property <length> icon-size: 20px;
     callback clicked();
 
-    width: 28px;
-    height: 28px;
+    width: root.size;
+    height: root.size;
     border-radius: self.width / 2;
     background: touch.has-hover && root.enabled ? Palette.overlay.with-alpha(0.15) : transparent;
     opacity: root.enabled ? 1 : 0.4;
 
     Image {
         source: root.icon;
-        colorize: root.active ? Palette.accent : Palette.foreground;
-        width: 20px;
-        height: 20px;
+        colorize: Palette.foreground;
+        width: root.icon-size;
+        height: root.icon-size;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
@@ -73,10 +70,14 @@ export component SeekBar inherits Rectangle {
     in property <float> loop-end: -1;
     in property <bool> enabled: true;
     in-out property <bool> seeking: false;
+    // For the player's time bubble: whether the pointer is
+    // over the bar, and where the knob sits within it.
+    out property <bool> hovered: touch.has-hover;
+    out property <length> knob-x: root.track-inset + root.track-w * root.fraction;
     callback released(float);
     callback seek-relative(float);
 
-    height: 28px;
+    height: 26px;
     opacity: root.enabled ? 1 : 0.4;
     property <length> track-inset: 6px;
     property <length> track-w: max(root.width - 12px, 0px);
@@ -292,16 +293,12 @@ export component ShortcutKeys inherits FocusScope {
     // While suspended every key is rejected, so a text field
     // elsewhere in the window can take the keys as typing.
     in property <bool> suspend: false;
-    // A search field is open somewhere in the window: Esc
-    // closes it even while the shortcuts are not suspended.
-    in property <bool> search-open: false;
     callback seek-relative(float);
     callback step-volume(float);
     callback step-pitch(float);
     callback toggle-playback();
     callback toggle-mute();
     callback find();
-    callback close-search();
     // Plain up/down arrows: only the popups use them, to step
     // the very control they host.
     callback plain-step(float);
@@ -312,13 +309,6 @@ export component ShortcutKeys inherits FocusScope {
         // (the field is already open then).
         if event.text == "f" && event.modifiers.control && !event.modifiers.shift {
             root.find();
-            return accept;
-        }
-        // While a search field is open, Esc still closes it
-        // from here: the focus may have moved on to the player,
-        // out of the field's own key scope.
-        if root.search-open && event.text == Key.Escape {
-            root.close-search();
             return accept;
         }
         if root.suspend || !root.has-track {
