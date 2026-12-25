@@ -289,6 +289,12 @@ impl Consumer {
     pub(crate) fn render(&mut self, out: &mut [f32]) {
         let mut written = 0usize;
         let playing = self.shared.playing.load(Ordering::Relaxed);
+        if !playing && self.transport == 0.0 {
+            // Silent: snap the output gain to its target instead
+            // of ramping, so a volume or mute change made while
+            // paused does not leak sound on resume.
+            self.gain_bits = self.shared.gain_bits.load(Ordering::Relaxed);
+        }
         if playing || self.transport > 0.0 {
             self.sync_generation();
             // While the transport fade is running out, render
