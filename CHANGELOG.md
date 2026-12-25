@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-25
+
 ### Fixed
 
 - Muting while paused no longer lets a brief burst of sound through on resume
