@@ -241,8 +241,21 @@ impl Consumer {
     fn sync_generation(&mut self) {
         let generation = self.shared.generation.load(Ordering::Relaxed);
         if self.active_generation != Some(generation) {
+            // A new generation may be a new track: adopt its
+            // source parameters before anything reads them.
+            self.file_rate = self.shared.file_rate.load(Ordering::Relaxed);
+            self.total_frames = self.shared.total_frames.load(Ordering::Relaxed);
             if self.was_playing && self.generation_started {
                 self.arm_seek_fade();
+            } else if self.shared.switch_fade.load(Ordering::Relaxed) {
+                // A track switch from silence still gets the
+                // long fade-in: the new track's head may start
+                // loud, and its resampler starts cold (no
+                // pre-roll exists before frame 0).
+                self.fade_tail.clear();
+                self.fade_tail_done = 0;
+                self.fade_frames = self.switch_fade_len();
+                self.fade_in_done = 0;
             } else {
                 // A generation that starts from silence (playback
                 // start, a paused seek) has nothing to fade out,
@@ -296,7 +309,14 @@ impl Consumer {
             self.gain_bits = self.shared.gain_bits.load(Ordering::Relaxed);
         }
         if playing || self.transport > 0.0 {
-            self.sync_generation();
+            // Only adopt a new generation while playing: syncing
+            // during the pause fade-out would start rendering
+            // the new track into the fading tail and consume
+            // its fade-in before playback actually begins,
+            // which made track heads sound unstable.
+            if playing {
+                self.sync_generation();
+            }
             // While the transport fade is running out, render
             // only the frames the fade still needs; the playhead
             // must not run ahead into the silence after it.
@@ -361,6 +381,12 @@ impl Consumer {
         }
     }
 
+    /// Crossfade length for a track switch (10 ms), in
+    /// output frames.
+    fn switch_fade_len(&self) -> usize {
+        (self.device_rate as usize * 10) / 1000
+    }
+
     /// Fade length in output frames (2 ms).
     fn fade_len(&self) -> usize {
         (self.device_rate as usize * 2) / 1000
@@ -371,7 +397,14 @@ impl Consumer {
     /// pair for the switch `sync_generation` is making.
     fn arm_seek_fade(&mut self) {
         let channels = self.channels.max(1);
-        let frames = self.fade_len();
+        // A track switch crossfades longer than a seek: the
+        // two sides are unrelated waveforms, and the new
+        // track's resampler starts cold at its head.
+        let frames = if self.shared.switch_fade.load(Ordering::Relaxed) {
+            self.switch_fade_len()
+        } else {
+            self.fade_len()
+        };
         self.fade_tail.clear();
         self.fade_tail_done = 0;
         if self.resampler.is_some() {
@@ -583,6 +616,15 @@ impl Consumer {
     /// rate, and (when resampling) prime the pipeline from the
     /// chunk's pre-roll.
     fn begin_generation(&mut self, chunk: &Chunk) {
+        // A new generation can bring a different gain (a new
+        // track's volume x normalization, which can differ
+        // from the previous track's by a large factor). Snap
+        // to it under the generation's fade-in instead of
+        // ramping: the ramp's time constant would otherwise
+        // amplify (or bury) the head. Snapping here, not at
+        // the generation sync, keeps the previous
+        // generation's fade-out tail at its own gain.
+        self.gain_bits = self.shared.gain_bits.load(Ordering::Relaxed);
         self.generation_started = true;
         self.gen_start = chunk.start_frame as f64;
         self.playhead_f = chunk.start_frame as f64;
@@ -603,10 +645,21 @@ impl Consumer {
         let resampler = self.take_spare(chunk.generation, ratio);
         self.delay_frames = resampler.output_delay().saturating_sub(1);
         self.delay_discard = self.delay_frames;
-        let prime_frames = chunk.prime.len() / self.channels;
+        // At the very head of a track there is no pre-roll;
+        // prime with silence instead, so the resampler's
+        // filter settles before the first real frame instead
+        // of ringing on it.
+        let silence_prime;
+        let prime: &[f32] = if chunk.prime.is_empty() && chunk.start_frame == 0 {
+            silence_prime = vec![0.0; PRIME_FRAMES * self.channels];
+            &silence_prime
+        } else {
+            &chunk.prime
+        };
+        let prime_frames = prime.len() / self.channels;
         self.stage_in.clear();
         self.stage_in_pos = 0;
-        self.stage_in.extend_from_slice(&chunk.prime);
+        self.stage_in.extend_from_slice(prime);
         self.reset_mapping(
             chunk.start_frame as f64 - prime_frames as f64,
             prime_frames,

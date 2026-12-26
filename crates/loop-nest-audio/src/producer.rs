@@ -67,12 +67,13 @@ impl Producer {
             .map(|(start, end)| (start, end.map(|e| e.min(total))));
     }
 
-    /// Channels of the chunks this producer emits. Mono files
-    /// are duplicated to stereo: output devices rarely offer a
-    /// one-channel configuration.
+    /// Channels of the chunks this producer emits: always
+    /// stereo, the engine's fixed output layout. Mono is
+    /// duplicated; extra channels beyond the first two are
+    /// dropped.
     #[must_use]
     pub fn channels(&self) -> usize {
-        output_channels(self.feeder.channels())
+        2
     }
 
     pub fn seek(&mut self, target: u64, generation: u64) {
@@ -154,22 +155,18 @@ impl Producer {
     }
 
     fn expand(&self, samples: Vec<f32>) -> Vec<f32> {
-        if self.feeder.channels() == 1 {
-            samples
+        match self.feeder.channels() {
+            1 => samples
                 .iter()
                 .flat_map(|&sample| [sample, sample])
-                .collect()
-        } else {
-            samples
+                .collect(),
+            2 => samples,
+            channels => samples
+                .chunks_exact(channels)
+                .flat_map(|frame| [frame[0], frame[1]])
+                .collect(),
         }
     }
-}
-
-/// Channels emitted for a file with `channels` channels: mono
-/// becomes stereo, everything else passes through.
-#[must_use]
-pub fn output_channels(channels: usize) -> usize {
-    if channels == 1 { 2 } else { channels }
 }
 
 #[cfg(test)]

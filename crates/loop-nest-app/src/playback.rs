@@ -1,4 +1,4 @@
-//! Playback: the loaded player, the selected track, and the
+//! Playback: the engine, the selected track, and the
 //! loudness measurements that gate a track's start.
 
 use std::{
@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use loop_nest_audio::{Error, Player, measure_loudness, normalization_gain};
+use loop_nest_audio::{Engine, Error, measure_loudness, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Resampling, Track, TrackSettings, Volume};
 use loop_nest_store::LoudnessRecord;
 
@@ -33,9 +33,13 @@ pub(crate) enum Transport {
 
 pub(crate) struct Playback {
     current: Option<usize>,
-    player: Option<Player>,
+    /// The single-stream engine, created on first use and
+    /// kept for the session; `loaded` says whether a track
+    /// is loaded into it.
+    engine: Option<Engine>,
+    loaded: bool,
     /// The current track's loudness normalization gain,
-    /// multiplied into every volume applied to the player.
+    /// multiplied into every volume applied to the engine.
     normalization_gain: f64,
     pending_measurements: Vec<PendingMeasurement>,
     /// Session state like the Web player's mute: it survives
@@ -48,7 +52,8 @@ impl Playback {
     pub(crate) fn new() -> Self {
         Self {
             current: None,
-            player: None,
+            engine: None,
+            loaded: false,
             normalization_gain: 1.0,
             pending_measurements: Vec::new(),
             muted: false,
@@ -75,11 +80,11 @@ impl Playback {
         }
     }
 
-    /// The library was replaced: drop the selection and the
-    /// player, and cancel any pending start.
+    /// The library was replaced: drop the selection, unload
+    /// the track, and cancel any pending start.
     pub(crate) fn clear_selection(&mut self) {
         self.current = None;
-        self.retire_player();
+        self.unload();
         self.cancel_pending_starts();
     }
 
@@ -112,7 +117,7 @@ impl Playback {
         if let Some(gain) = gain {
             return self.start_track(index, &track, gain, settings, resampling);
         }
-        self.retire_player();
+        self.unload();
         self.current = Some(index);
         self.normalization_gain = 1.0;
         if let Some(pending) = self
@@ -147,13 +152,22 @@ impl Playback {
         Ok(())
     }
 
-    /// Stop the current player without blocking: dropping it
-    /// waits for its fade and the device queue to drain, which
-    /// must not stall the UI.
-    fn retire_player(&mut self) {
-        if let Some(player) = self.player.take() {
-            thread::spawn(move || drop(player));
+    /// Unload the current track; the engine and its stream
+    /// stay open, fading to silence inside the stream.
+    fn unload(&mut self) {
+        if self.loaded {
+            if let Some(engine) = &self.engine {
+                engine.unload();
+            }
+            self.loaded = false;
         }
+    }
+
+    fn engine(&mut self, resampling: Resampling) -> Result<&Engine, Error> {
+        if self.engine.is_none() {
+            self.engine = Some(Engine::new(resampling)?);
+        }
+        Ok(self.engine.as_ref().expect("engine just created"))
     }
 
     fn start_track(
@@ -170,16 +184,14 @@ impl Playback {
         } else {
             settings.volume.as_rate() * gain
         };
-        let player = Player::load_and_play(
+        self.engine(resampling)?.load_and_play(
             &track.path,
             region,
             settings.pitch.as_rate(),
             effective,
-            resampling,
         )?;
         self.normalization_gain = gain;
-        self.retire_player();
-        self.player = Some(player);
+        self.loaded = true;
         self.current = Some(index);
         Ok(())
     }
@@ -242,8 +254,10 @@ impl Playback {
     /// Toggle playback; with nothing loaded, the caller selects
     /// the current (or first) track.
     pub(crate) fn toggle(&mut self, current_id: Option<&str>) -> Transport {
-        if let Some(player) = &self.player {
-            player.toggle();
+        if self.loaded {
+            if let Some(engine) = &self.engine {
+                engine.toggle();
+            }
             return Transport::Handled;
         }
         // While the selected track's loudness is being
@@ -264,8 +278,10 @@ impl Playback {
 
     /// Resume the loaded track, or re-arm a pending start.
     pub(crate) fn play(&mut self, current_id: Option<&str>) -> Transport {
-        if let Some(player) = &self.player {
-            player.play();
+        if self.loaded {
+            if let Some(engine) = &self.engine {
+                engine.play();
+            }
             Transport::Handled
         } else if let Some(pending) = self.pending_for_current(current_id) {
             pending.start_when_done = true;
@@ -279,8 +295,10 @@ impl Playback {
 
     /// Pause the loaded track, or cancel a pending start.
     pub(crate) fn pause(&mut self, current_id: Option<&str>) {
-        if let Some(player) = &self.player {
-            player.pause();
+        if self.loaded {
+            if let Some(engine) = &self.engine {
+                engine.pause();
+            }
         } else if let Some(pending) = self.pending_for_current(current_id) {
             pending.start_when_done = false;
         }
@@ -288,8 +306,10 @@ impl Playback {
 
     /// Stop the loaded track, or cancel a pending start.
     pub(crate) fn stop(&mut self, current_id: Option<&str>) {
-        if let Some(player) = &self.player {
-            player.stop();
+        if self.loaded {
+            if let Some(engine) = &self.engine {
+                engine.stop();
+            }
         } else if let Some(pending) = self.pending_for_current(current_id) {
             pending.start_when_done = false;
         }
@@ -298,51 +318,64 @@ impl Playback {
     /// Apply a volume to the playing track without persisting
     /// it (the live half of a slider drag).
     pub(crate) fn apply_volume(&self, volume: Volume) {
-        if let Some(player) = &self.player {
-            player.set_volume(volume.as_rate() * self.normalization_gain);
+        if self.loaded
+            && let Some(engine) = &self.engine
+        {
+            engine.set_volume(volume.as_rate() * self.normalization_gain);
         }
     }
 
     pub(crate) fn set_muted(&mut self, muted: bool, volume: Volume) {
         self.muted = muted;
-        if let Some(player) = &self.player {
+        if self.loaded
+            && let Some(engine) = &self.engine
+        {
             let gain = if muted {
                 0.0
             } else {
                 volume.as_rate() * self.normalization_gain
             };
-            player.set_volume(gain);
+            engine.set_volume(gain);
         }
     }
 
-    /// Apply a pitch to the player only (a slider drag in
+    /// Apply a pitch to the engine only (a slider drag in
     /// progress); it takes effect live at the output.
     pub(crate) fn apply_pitch(&self, pitch: Pitch) {
-        if let Some(player) = &self.player {
-            player.set_rate(pitch.as_rate());
+        if self.loaded
+            && let Some(engine) = &self.engine
+        {
+            engine.set_rate(pitch.as_rate());
         }
     }
 
     pub(crate) fn seek_to(&self, seconds: f64) {
-        if let Some(player) = &self.player {
-            player.seek_to(seconds);
+        if self.loaded
+            && let Some(engine) = &self.engine
+        {
+            engine.seek_to(seconds);
         }
     }
 
     pub(crate) fn seek_by(&self, delta: f64) {
-        if self.player.is_some() {
+        if self.loaded {
             self.seek_to(self.position() + delta);
         }
     }
 
     pub(crate) fn position(&self) -> f64 {
-        self.player.as_ref().map_or(0.0, Player::position)
+        if self.loaded {
+            self.engine.as_ref().map_or(0.0, Engine::position)
+        } else {
+            0.0
+        }
     }
 
     pub(crate) fn duration(&self, current: Option<&Track>) -> f64 {
-        match &self.player {
-            Some(player) => player.duration(),
-            None => current.map_or(0.0, Track::duration_secs),
+        if self.loaded {
+            self.engine.as_ref().map_or(0.0, Engine::duration)
+        } else {
+            current.map_or(0.0, Track::duration_secs)
         }
     }
 
@@ -353,8 +386,8 @@ impl Playback {
     /// state for the few hundred milliseconds measurement
     /// takes.
     pub(crate) fn playback_state(&self) -> Option<PlaybackState> {
-        if let Some(player) = &self.player {
-            return Some(player.state());
+        if self.loaded {
+            return self.engine.as_ref().map(Engine::state);
         }
         let current = self.current?;
         self.pending_measurements

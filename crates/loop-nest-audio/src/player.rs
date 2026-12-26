@@ -19,7 +19,7 @@ use crate::{
     consumer::{Consumer, build_resampler},
     feeder::Feeder,
     probe,
-    producer::{Chunk, Producer, output_channels},
+    producer::{Chunk, Producer},
 };
 
 /// The largest output gain the facade accepts. Above 1 because
@@ -59,6 +59,13 @@ pub(crate) struct Shared {
     /// The resampling kind every resampler of this player is
     /// built with, spares included.
     pub(crate) resampling: Resampling,
+    /// Source parameters of the loaded track, adopted by the
+    /// consumer when a generation starts.
+    /// The next generation is a track switch (load/unload),
+    /// not a seek: it gets a longer crossfade.
+    pub(crate) switch_fade: AtomicBool,
+    pub(crate) file_rate: AtomicU32,
+    pub(crate) total_frames: AtomicU64,
 }
 
 impl Shared {
@@ -69,13 +76,16 @@ impl Shared {
             generation: AtomicU64::new(0),
             seen_generation: AtomicU64::new(0),
             playhead: AtomicU64::new(0),
-            playing: AtomicBool::new(true),
+            playing: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             gain_bits: AtomicU32::new((gain.clamp(0.0, MAX_GAIN) as f32).to_bits()),
-            transport_bits: AtomicU32::new(1.0f32.to_bits()),
+            transport_bits: AtomicU32::new(0.0f32.to_bits()),
             rate_bits: AtomicU64::new(rate.to_bits()),
             spare: Mutex::new(None),
             resampling,
+            switch_fade: AtomicBool::new(false),
+            file_rate: AtomicU32::new(0),
+            total_frames: AtomicU64::new(0),
         }
     }
 
@@ -85,22 +95,24 @@ impl Shared {
 }
 
 pub(crate) enum Command {
+    Load(Box<Producer>, u64),
+    Unload(u64),
     Seek(u64, u64),
     Shutdown,
 }
 
-/// Source frames of output history kept in bypass mode: when a
-/// rate change leaves the bypass, the resampler is primed from
-/// this tail so the switch has no cold-start transient.
-pub struct Player {
+/// The audio engine: one output stream kept open for the
+/// engine's lifetime, fed by a producer worker whose feeder is
+/// swapped per track. Track switches are generation changes
+/// inside the one stream — the same mechanism as a seek — so
+/// the previous track can never bleed into the next through a
+/// second stream's device queue.
+pub struct Engine {
     shared: Arc<Shared>,
     cmd_tx: mpsc::Sender<Command>,
     worker: Option<thread::JoinHandle<()>>,
     /// Keeps the output stream alive.
     _stream: cpal::Stream,
-    total_frames: u64,
-    sample_rate: u32,
-    channels: usize,
     /// Last seek target, reported as the position while the consumer
     /// has not caught up with the current generation yet.
     pending_target: AtomicU64,
@@ -114,88 +126,43 @@ fn shutdown_worker(cmd_tx: &mpsc::Sender<Command>, worker: &mut Option<thread::J
     }
 }
 
-impl Player {
-    /// Load a file and start playing it.
+impl Engine {
+    /// Open the output stream (stereo, at the device's rate)
+    /// and start the producer worker idle.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`]/[`Error::Format`]/[`Error::Decode`]
-    /// from probing and opening the file, and [`Error::Output`]
-    /// if no output device is available or the stream cannot be
-    /// created or started.
-    pub fn load_and_play(
-        path: &Path,
-        region: Option<(u64, Option<u64>)>,
-        rate: f64,
-        gain: f64,
-        resampling: Resampling,
-    ) -> Result<Player> {
-        let (params, track_id, _info) = probe::probe_track(path)?;
-        let feeder = Feeder::open(path, &params, track_id)?;
-        let total_frames = feeder.total_frames();
-        let sample_rate = feeder.sample_rate();
-        let channels = output_channels(feeder.channels());
-        if sample_rate == 0 {
-            return Err(Error::Format("unknown sample rate".into()));
-        }
-
-        let shared = Arc::new(Shared::new(gain, rate, resampling));
-
-        // Output stream at the device's own sample rate; the
-        // consumer resamples the file-rate stream to it (and
-        // applies the playback rate) — or bypasses when everything
-        // is 1:1.
+    /// Returns [`Error::Output`] if no output device is
+    /// available or the stream cannot be created or started.
+    pub fn new(resampling: Resampling) -> Result<Engine> {
+        let shared = Arc::new(Shared::new(1.0, 1.0, resampling));
         let host = cpal::default_host();
         let device = host
             .default_output_device()
             .ok_or_else(|| Error::Output("no default output device".into()))?;
-        let (config, device_sample_rate) = pick_output_config(&device, channels)?;
+        let (config, device_sample_rate) = pick_output_config(&device, 2)?;
 
-        // Producer worker first: it starts filling the chunk queue
-        // before the stream starts, so the device never begins dry
-        // (an empty start can surface as a buffer underrun). The
-        // queue holds about 4 seconds of source frames.
         let (cmd_tx, cmd_rx) = mpsc::channel::<Command>();
         let worker_shared = shared.clone();
-        let capacity_frames = (sample_rate as usize) * 4;
         let mut worker = Some(thread::spawn(move || {
-            let mut producer = Producer::new(feeder);
-            producer.set_region(region);
-            worker_loop(
-                producer,
-                cmd_rx,
-                worker_shared,
-                capacity_frames,
-                device_sample_rate,
-            );
+            worker_loop(cmd_rx, worker_shared, device_sample_rate);
         }));
 
         let mut consumer = Consumer::new(
             shared.clone(),
             config.channels as usize,
-            sample_rate,
+            0,
             device_sample_rate,
-            total_frames,
-            gain,
+            0,
+            1.0,
             resampling,
         );
-
-        // Wait until the worker has queued enough for the first
-        // pumps, then build and prime the pipeline here instead of
-        // inside the first callback.
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while shared.queued_frames.load(Ordering::Relaxed) < 4608 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(1));
-        }
         consumer.prewarm();
 
         let out_channels = config.channels as usize;
         let stream = match device.build_output_stream(
             config,
             move |data: &mut [f32], _info| {
-                // The engine is interleaved at the file's channel
-                // count; the stream was requested with the same
-                // count, so frames line up.
                 debug_assert_eq!(out_channels, consumer.channels);
                 consumer.render(data);
             },
@@ -213,17 +180,67 @@ impl Player {
             return Err(Error::Output(e.to_string()));
         }
 
-        Ok(Player {
+        Ok(Engine {
             shared,
             cmd_tx,
             worker,
             _stream: stream,
-            total_frames,
-            sample_rate,
-            channels,
             pending_target: AtomicU64::new(0),
             device_sample_rate,
         })
+    }
+
+    /// Load a file and start playing it, replacing whatever
+    /// was loaded. The previous track fades out inside the
+    /// same stream as the new one fades in.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Io`]/[`Error::Format`]/[`Error::Decode`]
+    /// from probing and opening the file. On error the
+    /// previously loaded track is left as it was.
+    pub fn load_and_play(
+        &self,
+        path: &Path,
+        region: Option<(u64, Option<u64>)>,
+        rate: f64,
+        gain: f64,
+    ) -> Result<()> {
+        let (params, track_id, _info) = probe::probe_track(path)?;
+        let feeder = Feeder::open(path, &params, track_id)?;
+        let total_frames = feeder.total_frames();
+        let sample_rate = feeder.sample_rate();
+        if sample_rate == 0 {
+            return Err(Error::Format("unknown sample rate".into()));
+        }
+        let mut producer = Producer::new(feeder);
+        producer.set_region(region);
+
+        self.set_volume(gain);
+        self.set_rate(rate);
+        self.shared.file_rate.store(sample_rate, Ordering::Relaxed);
+        self.shared
+            .total_frames
+            .store(total_frames, Ordering::Relaxed);
+        self.pending_target.store(0, Ordering::Relaxed);
+        self.shared.playhead.store(0, Ordering::Relaxed);
+        self.shared.ended.store(false, Ordering::Relaxed);
+        self.shared.switch_fade.store(true, Ordering::Relaxed);
+        let generation = self.shared.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self
+            .cmd_tx
+            .send(Command::Load(Box::new(producer), generation));
+        self.shared.playing.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Unload the current track: playback fades to silence
+    /// and the worker drops the feeder.
+    pub fn unload(&self) {
+        self.shared.playing.store(false, Ordering::Relaxed);
+        self.shared.switch_fade.store(true, Ordering::Relaxed);
+        let generation = self.shared.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.cmd_tx.send(Command::Unload(generation));
     }
 
     /// Set the output gain; the consumer ramps to it. Gains above
@@ -260,12 +277,13 @@ impl Player {
     }
 
     pub fn seek_to(&self, seconds: f64) {
-        let frames = (seconds * f64::from(self.sample_rate)) as u64;
+        let frames = (seconds * f64::from(self.sample_rate())) as u64;
         self.seek_to_frames(frames);
     }
 
     pub fn seek_to_frames(&self, frames: u64) {
-        let frames = frames.min(self.total_frames);
+        let frames = frames.min(self.shared.total_frames.load(Ordering::Relaxed));
+        self.shared.switch_fade.store(false, Ordering::Relaxed);
         let generation = self.shared.generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending_target.store(frames, Ordering::Relaxed);
         self.shared.ended.store(false, Ordering::Relaxed);
@@ -297,7 +315,7 @@ impl Player {
         } else {
             self.shared.playhead.load(Ordering::Relaxed)
         };
-        frames as f64 / f64::from(self.sample_rate.max(1))
+        frames as f64 / f64::from(self.sample_rate().max(1))
     }
 
     pub fn state(&self) -> PlaybackState {
@@ -311,7 +329,12 @@ impl Player {
     }
 
     pub fn duration(&self) -> f64 {
-        self.total_frames as f64 / f64::from(self.sample_rate.max(1))
+        self.shared.total_frames.load(Ordering::Relaxed) as f64
+            / f64::from(self.sample_rate().max(1))
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.shared.file_rate.load(Ordering::Relaxed)
     }
 
     pub fn device_sample_rate(&self) -> u32 {
@@ -319,11 +342,11 @@ impl Player {
     }
 
     pub fn channels(&self) -> usize {
-        self.channels
+        2
     }
 }
 
-impl Drop for Player {
+impl Drop for Engine {
     fn drop(&mut self) {
         // Tearing the stream down mid-waveform clicks: stop, wait
         // (bounded) for the consumer's transport fade to reach
@@ -366,8 +389,11 @@ impl HeadlessPlayer {
     pub fn new(feeder: Feeder, device_rate: u32, rate: f64) -> Self {
         let file_rate = feeder.sample_rate();
         let total_frames = feeder.total_frames();
-        let channels = output_channels(feeder.channels());
+        let channels = 2;
         let shared = Arc::new(Shared::new(1.0, rate, Resampling::default()));
+        shared.file_rate.store(file_rate, Ordering::Relaxed);
+        shared.total_frames.store(total_frames, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
         let consumer = Consumer::new(
             shared.clone(),
             channels,
@@ -458,35 +484,57 @@ impl HeadlessPlayer {
     }
 }
 
+fn drain_queue(shared: &Shared) {
+    let drained = {
+        let mut queue = shared.queue.lock().expect("queue lock");
+        let mut frames = 0usize;
+        while let Some(chunk) = queue.pop_front() {
+            frames += chunk.samples.len() / 2;
+        }
+        frames
+    };
+    shared.queued_frames.fetch_sub(drained, Ordering::Relaxed);
+}
+
 // `command` arrives by value because the channel hands over
-// ownership; the handler only reads its (Copy) fields.
+// ownership; the handler only reads its fields.
 #[allow(clippy::needless_pass_by_value)]
 fn handle_command(
-    producer: &mut Producer,
+    producer: &mut Option<Producer>,
     command: Command,
     shared: &Shared,
     device_rate: u32,
 ) -> bool {
     match command {
+        Command::Load(new_producer, generation) => {
+            *producer = Some(*new_producer);
+            if let Some(producer) = producer {
+                producer.seek(0, generation);
+            }
+            drain_queue(shared);
+            if let Some(producer) = producer {
+                build_spare(producer, shared, device_rate, generation);
+            }
+            true
+        }
+        Command::Unload(_generation) => {
+            *producer = None;
+            drain_queue(shared);
+            true
+        }
         Command::Seek(target, generation) => {
-            producer.seek(target, generation);
-            // Drop the queued chunks: they belong to older
-            // generations, and while paused the consumer never
-            // pops, so leaving them would keep the queue full and
-            // block this generation's chunks until playback
-            // resumes. Whoever removes a chunk subtracts its
-            // frames, keeping the accounting exact.
-            let channels = producer.channels().max(1);
-            let drained = {
-                let mut queue = shared.queue.lock().expect("queue lock");
-                let mut frames = 0usize;
-                while let Some(chunk) = queue.pop_front() {
-                    frames += chunk.samples.len() / channels;
-                }
-                frames
-            };
-            shared.queued_frames.fetch_sub(drained, Ordering::Relaxed);
-            build_spare(producer, shared, device_rate, generation);
+            if let Some(producer) = producer {
+                producer.seek(target, generation);
+                // Drop the queued chunks: they belong to older
+                // generations, and while paused the consumer
+                // never pops, so leaving them would keep the
+                // queue full and block this generation's chunks
+                // until playback resumes. Whoever removes a
+                // chunk subtracts its frames, keeping the
+                // accounting exact.
+                drain_queue(shared);
+                build_spare(producer, shared, device_rate, generation);
+            }
             true
         }
         Command::Shutdown => false,
@@ -511,18 +559,11 @@ fn build_spare(producer: &Producer, shared: &Shared, device_rate: u32, generatio
 // The receiver and the shared state move into the worker thread
 // and are owned by it for the thread's lifetime.
 #[allow(clippy::needless_pass_by_value)]
-fn worker_loop(
-    mut producer: Producer,
-    cmd_rx: mpsc::Receiver<Command>,
-    shared: Arc<Shared>,
-    capacity_frames: usize,
-    device_rate: u32,
-) {
-    // Generation 0 has no seek command: build its spare up front.
-    build_spare(&producer, &shared, device_rate, 0);
+fn worker_loop(cmd_rx: mpsc::Receiver<Command>, shared: Arc<Shared>, device_rate: u32) {
+    let mut producer: Option<Producer> = None;
     loop {
-        // Drain pending commands first: seeks must not wait behind a
-        // full queue.
+        // Drain pending commands first: seeks and loads must
+        // not wait behind a full queue.
         match cmd_rx.try_recv() {
             Ok(command) => {
                 if !handle_command(&mut producer, command, &shared, device_rate) {
@@ -534,10 +575,24 @@ fn worker_loop(
             Err(mpsc::TryRecvError::Disconnected) => return,
         }
 
+        let Some(active) = producer.as_mut() else {
+            // Nothing loaded: idle until a command.
+            match cmd_rx.recv() {
+                Ok(command) => {
+                    if !handle_command(&mut producer, command, &shared, device_rate) {
+                        return;
+                    }
+                }
+                Err(_) => return,
+            }
+            continue;
+        };
+        // The queue holds about 4 seconds of source frames.
+        let capacity_frames = (active.feeder().sample_rate() as usize) * 4;
         if shared.queued_frames.load(Ordering::Relaxed) < capacity_frames {
-            match producer.next_chunk() {
+            match active.next_chunk() {
                 Some(chunk) => {
-                    let frames = chunk.samples.len() / producer.channels().max(1);
+                    let frames = chunk.samples.len() / 2;
                     shared.queued_frames.fetch_add(frames, Ordering::Relaxed);
                     shared.queue.lock().expect("queue lock").push_back(chunk);
                 }
