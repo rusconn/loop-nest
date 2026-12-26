@@ -14,7 +14,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Library search** — filter a large library down to what you want to hear.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **No network access** — LoopNest never connects to the network; there are no accounts, no telemetry, and no update checks.
-- **Lightweight** — a native app in a single < 21 MB binary, using around 25 MB of memory while playing.
+- **Lightweight** — a native app in a single binary of about 13 MB on macOS and Windows and 21 MB on Linux, using around 25 MB of memory while playing.
 
 ## Supported formats
 
