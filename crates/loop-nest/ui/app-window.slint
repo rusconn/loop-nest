@@ -49,6 +49,8 @@ export component AppWindow inherits Window {
     // it with the keys): the position sync must not fight the drag,
     // and the seek itself goes out only on release.
     in-out property <bool> seeking: false;
+    out property <length> seek-track-width: player.seek-track-width;
+    out property <bool> seek-hovered: player.seek-hovered;
     in-out property <float> volume: 100;
     in-out property <float> pitch: 100;
     // True while a file drag from outside hovers over the window
@@ -205,7 +207,7 @@ export component AppWindow inherits Window {
                 padding-top: 6px;
                 padding-bottom: 10px;
 
-                PlayerPill {
+                player := PlayerPill {
                     playing: root.playing;
                     has-track: root.has-track;
                     muted: root.muted;

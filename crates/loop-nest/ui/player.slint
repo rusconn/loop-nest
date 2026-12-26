@@ -22,6 +22,9 @@ export component PlayerPill inherits Rectangle {
     // True while a volume/pitch slider is being adjusted: the
     // settings sync must not fight the user's hand.
     in-out property <bool> adjusting: false;
+    // The seek track's pixel width, for the sync pacing.
+    out property <length> seek-track-width: seek-bar.width - 12px;
+    out property <bool> seek-hovered: seek-bar.hovered;
 
     callback volume-changed(float);
     callback volume-released(float);

@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use slint::{ComponentHandle, Model, Timer, TimerMode, VecModel, Weak};
+use slint::{Model, Timer, TimerMode, VecModel, Weak};
 
 use loop_nest_app::Controller;
 use loop_nest_core::Track;
@@ -111,42 +111,42 @@ pub(crate) fn apply_open(
 pub(crate) fn sync_transport(window: &AppWindow, controller: &Controller) {
     // While seeking, the seek bar owns the position (and the time
     // readout follows it in the UI); otherwise it tracks playback.
-    // The position is only pushed when the change is visible —
-    // the seek bar moves a pixel, or the readout's second flips —
-    // and at most twice a second of playback: every push
+    // The position is pushed at most once a second of playback,
+    // and only when the knob's pixel actually moves: every push
     // repaints the window in the software renderer, which cost
     // about 3.5% CPU at three pushes a second while playing
-    // (measured 2026-12-23). The half-second grid also keeps
-    // the bar's steps regular on short tracks, where a pixel is
-    // a fraction of a second. While paused the shown position
-    // stays where it was, so pausing does not make the bar jump
-    // forward to catch up; only a seek or a track change moves
-    // it.
+    // (measured 2026-12-23). On long tracks most seconds move
+    // the knob less than a pixel, so those pushes — and their
+    // repaints — are skipped; the average advance rate stays
+    // consistent per track even though individual gaps vary
+    // (two seconds, two seconds, one second). While paused the
+    // shown position stays where it was, so pausing does not
+    // make the bar jump forward to catch up; only a seek or a
+    // track change moves it.
     if !window.get_seeking() {
         let position = controller.position();
         let duration = controller.duration();
         let shown = f64::from(window.get_position());
-        // The seek bar's width: the window minus the pill's
-        // padding, buttons and readout, roughly.
-        let scale = window.window().scale_factor();
-        let width = f64::from(window.window().size().to_logical(scale).width);
-        let bar_width = (width - 190.0).max(40.0);
-        let pixel = if duration > 0.0 {
-            duration / bar_width
-        } else {
-            0.0
+        let bar_width = f64::from(window.get_seek_track_width());
+        let pixel_of = |pos: f64| {
+            if duration > 0.0 && bar_width > 0.0 {
+                (pos / duration * bar_width).floor()
+            } else {
+                0.0
+            }
         };
         let moved = (position - shown).abs();
-        let visible = position.round().to_bits() != shown.round().to_bits()
-            || (position * 2.0).floor().to_bits() != (shown * 2.0).floor().to_bits()
-                && moved >= pixel;
+        // While the time bubble is up its second must keep
+        // flipping even when the knob does not move.
+        let visible = window.get_seek_hovered()
+            || pixel_of(position.floor()).to_bits() != pixel_of(shown).to_bits();
         if moved > 1.0 || to_f32(duration).to_bits() != window.get_duration().to_bits() {
             window.set_position(to_f32(position));
         } else if controller.is_playing() && visible {
             // Push the grid value, not the sampled position, so
             // each step is the same size; timer and callback
             // jitter would otherwise vary it.
-            window.set_position(to_f32((position * 2.0).floor() / 2.0));
+            window.set_position(to_f32(position.floor()));
         }
     }
     window.set_duration(to_f32(controller.duration()));
@@ -170,7 +170,7 @@ pub(crate) fn sync_transport(window: &AppWindow, controller: &Controller) {
 
 /// The periodic sync: transport display, window geometry, and
 /// media controls. While playing, each tick schedules the next
-/// for the moment the position crosses its next half-second,
+/// for the moment the position crosses its next second,
 /// so the seek bar steps and the seconds readout flips on a
 /// regular grid at any pitch instead of stretching and
 /// shrinking with a fixed poll interval.
@@ -251,10 +251,8 @@ pub(crate) fn wake_fn(pending: Arc<AtomicBool>) -> loop_nest_app::Wake {
 }
 
 /// How long until the next sync tick. While playing the tick
-/// lands just past the position's next half-second boundary:
-/// the readout rounds to the nearest second, so it flips
-/// there, and the seek bar's half-second grid (see
-/// `sync_transport`) steps there too, keeping both regular.
+/// lands just past the position's next second boundary, where
+/// the seek bar's one-second grid (see `sync_transport`) steps.
 /// The margin covers the position advancing in audio-callback
 /// steps, so waking just past the boundary usually reads a
 /// position already across it. The wait is always recomputed
@@ -270,7 +268,7 @@ pub(crate) fn next_sync_delay(controller: &Controller) -> Duration {
     }
     let rate = f64::from(controller.current_settings().pitch.get()) / 100.0;
     let position = controller.position();
-    let boundary = (position * 2.0).floor().mul_add(0.5, 0.5);
+    let boundary = position.floor() + 1.0;
     let boundary_wait =
         Duration::from_secs_f64((boundary - position) / rate) + Duration::from_millis(12);
     boundary_wait.max(Duration::from_millis(5))
