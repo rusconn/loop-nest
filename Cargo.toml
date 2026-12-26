@@ -7,6 +7,15 @@ version = "0.13.3"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
+# Full debug info for every dependency makes target/ grow by
+# gigabytes; line tables keep panic backtraces useful (file and
+# line) at a fraction of the size, and dependencies need none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # rubato's sinc resampler runs inside the output callback; an
 # unoptimized build cannot meet the callback deadline, so the dev
 # profile optimizes this one dependency.
