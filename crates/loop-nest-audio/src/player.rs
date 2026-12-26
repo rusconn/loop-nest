@@ -463,7 +463,7 @@ impl HeadlessPlayer {
     /// Panics if the internal queue lock is poisoned.
     pub fn render(&mut self, out: &mut [f32]) {
         let channels = self.producer.channels().max(1);
-        let capacity = (self.producer.feeder().sample_rate() as usize) * 4;
+        let capacity = self.producer.feeder().sample_rate() as usize;
         while self.shared.queued_frames.load(Ordering::Relaxed) < capacity {
             match self.producer.next_chunk() {
                 Some(chunk) => {

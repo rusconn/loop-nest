@@ -146,6 +146,13 @@ pub(crate) struct Consumer {
     stage_in: Vec<f32>,
     stage_in_pos: usize,
     segments: VecDeque<Segment>,
+    /// Recycled segment sample buffers, so steady-state
+    /// resampling does not allocate per segment.
+    segment_pool: Vec<Vec<f32>>,
+    /// Scratch buffers for resampler input/output, reused
+    /// across pumps instead of allocated per call.
+    scratch_in: Vec<f32>,
+    scratch_out: Vec<f32>,
     /// Output frames still to discard (resampler priming).
     prime_discard: usize,
     /// Leading output frames that are pure filter delay (they
@@ -215,6 +222,9 @@ impl Consumer {
             stage_in: Vec::new(),
             stage_in_pos: 0,
             segments: VecDeque::new(),
+            segment_pool: Vec::new(),
+            scratch_in: Vec::new(),
+            scratch_out: Vec::new(),
             prime_discard: 0,
             delay_discard: 0,
             delay_frames: 0,
@@ -834,7 +844,8 @@ impl Consumer {
             return false;
         }
         let channels = self.channels;
-        let (outbuf, produced) = {
+        let mut outbuf = std::mem::take(&mut self.scratch_out);
+        let produced = {
             let resampler = self.resampler.as_mut().expect("resampler");
             let input = rubato::audioadapter_buffers::direct::InterleavedSlice::new(
                 &self.stage_in[self.stage_in_pos..self.stage_in_pos + need * channels],
@@ -842,22 +853,27 @@ impl Consumer {
                 need,
             )
             .expect("input view");
-            let mut outbuf = vec![0.0; resampler.output_frames_max() * channels];
             let out_frames = resampler.output_frames_max();
+            outbuf.resize(out_frames * channels, 0.0);
             let mut output = rubato::audioadapter_buffers::direct::InterleavedSlice::new_mut(
                 &mut outbuf,
                 channels,
                 out_frames,
             )
             .expect("output view");
-            match resampler.process_into_buffer(&input, &mut output, None) {
-                Ok((_consumed, produced)) => (outbuf, produced),
-                Err(_) => return false,
+            if let Ok((_consumed, produced)) =
+                resampler.process_into_buffer(&input, &mut output, None)
+            {
+                produced
+            } else {
+                self.scratch_out = outbuf;
+                return false;
             }
         };
         self.stage_in_pos += need * channels;
         self.fed_total += need as f64;
         self.append_output(&outbuf, produced);
+        self.scratch_out = outbuf;
         // Compact the staging buffer: drop the consumed prefix so
         // the Vec cannot grow by one staged take per cycle forever.
         if self.stage_in_pos > 0 {
@@ -912,7 +928,9 @@ impl Consumer {
         }
         let start = self.prod_source;
         let from = (offset + delay_skip + skip) * channels;
-        let samples = interleaved[from..from + keep * channels].to_vec();
+        let mut samples = self.segment_pool.pop().unwrap_or_default();
+        samples.clear();
+        samples.extend_from_slice(&interleaved[from..from + keep * channels]);
         self.prod_source += keep as f64 * step;
         self.kept_total += keep;
         self.segments.push_back(Segment {
@@ -944,7 +962,9 @@ impl Consumer {
         }
         let channels = self.channels;
         let staged = self.stage_frames();
-        let (outbuf, produced) = {
+        let mut inbuf = std::mem::take(&mut self.scratch_in);
+        let mut outbuf = std::mem::take(&mut self.scratch_out);
+        let produced = {
             let Some(resampler) = self.resampler.as_mut() else {
                 self.flushed = true;
                 return false;
@@ -953,7 +973,8 @@ impl Consumer {
             // partial_len marks how much of it is real input (the
             // rest is silence padding).
             let need = resampler.input_frames_next();
-            let mut inbuf = vec![0.0; need * channels];
+            inbuf.clear();
+            inbuf.resize(need * channels, 0.0);
             if staged > 0 {
                 let avail = staged.min(need);
                 inbuf[..avail * channels].copy_from_slice(
@@ -963,8 +984,8 @@ impl Consumer {
             let input =
                 rubato::audioadapter_buffers::direct::InterleavedSlice::new(&inbuf, channels, need)
                     .expect("input view");
-            let mut outbuf = vec![0.0; resampler.output_frames_max() * channels];
             let out_frames = resampler.output_frames_max();
+            outbuf.resize(out_frames * channels, 0.0);
             let mut output = rubato::audioadapter_buffers::direct::InterleavedSlice::new_mut(
                 &mut outbuf,
                 channels,
@@ -981,17 +1002,22 @@ impl Consumer {
                 resampler.process_into_buffer(&input, &mut output, Some(&indexing))
             else {
                 self.flushed = true;
+                self.scratch_in = inbuf;
+                self.scratch_out = outbuf;
                 return false;
             };
-            (outbuf, produced)
+            produced
         };
+        self.scratch_in = inbuf;
         self.stage_in.clear();
         self.stage_in_pos = 0;
         if produced == 0 {
             self.flushed = true;
+            self.scratch_out = outbuf;
             return false;
         }
         self.append_output(&outbuf, produced);
+        self.scratch_out = outbuf;
         true
     }
 
@@ -1048,8 +1074,10 @@ impl Consumer {
                 .segments
                 .front()
                 .is_some_and(|s| s.frames(channels) == 0)
+                && let Some(done) = self.segments.pop_front()
+                && self.segment_pool.len() < 8
             {
-                self.segments.pop_front();
+                self.segment_pool.push(done.samples);
             }
         }
         if self.flushing && self.flushed && self.segment_frames() == 0 {
