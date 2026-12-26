@@ -137,6 +137,20 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
         n_frames = Some(total);
     }
 
+    // Some Ogg files lack the EOS flag on their final page;
+    // the demuxer then reports no frame count, but the last
+    // page's granule position still carries the total.
+    if n_frames.is_none() && params.codec == CODEC_ID_VORBIS {
+        n_frames = File::open(path).ok().and_then(|file| {
+            scan_pages(&file).ok().and_then(|pages| {
+                pages
+                    .iter()
+                    .rev()
+                    .find_map(|page| u64::try_from(page.granule).ok())
+            })
+        });
+    }
+
     let duration_secs = match (n_frames, sample_rate) {
         (Some(frames), rate) if rate > 0 => frames as f64 / f64::from(rate),
         _ => 0.0,

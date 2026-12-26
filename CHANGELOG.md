@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Adjust player width
 - Made the seekbar progress more consistent
 
+### Fixed
+
+- Ogg files whose final page lacks the end-of-stream flag no longer show a duration of 0:00
+
 ## [0.13.3] - 2026-12-25
 
 ### Fixed
