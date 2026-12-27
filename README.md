@@ -105,7 +105,7 @@ target_lufs = -16.0 # clamped to [-24, -10]
 # family = "Menlo" # macOS
 # family = "Consolas" # Windows
 # family = "DejaVu Sans Mono" # Linux
-size = 13.0 # clamped to [10, 16]
+size = 12.0 # clamped to [10, 16]
 weight = 600 # clamped to [100, 900]
 
 [audio]

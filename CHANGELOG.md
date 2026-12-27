@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Unified icon sizes and styles across the toolbar and player
+- Reduced the default font size from 13 to 12
 
 ## [0.13.5] - 2026-12-26
 

@@ -74,7 +74,7 @@ pub struct FontConfig {
 }
 
 impl FontConfig {
-    pub const DEFAULT_SIZE: f64 = 13.0;
+    pub const DEFAULT_SIZE: f64 = 12.0;
     pub const MIN_SIZE: f64 = 10.0;
     pub const MAX_SIZE: f64 = 16.0;
     pub const DEFAULT_WEIGHT: i64 = 600;
