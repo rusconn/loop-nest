@@ -64,7 +64,7 @@ pub struct FontConfig {
     /// installed font falls back
     /// to a proportional font; a monospace family is assumed.
     pub family: Option<String>,
-    /// The font size in logical pixels. Clamped to 10..=16 on
+    /// The font size in logical pixels. Clamped to 10..=14 on
     /// load: the layout's fixed row heights leave no room for
     /// larger text, and smaller stops being readable.
     pub size: f64,
@@ -76,7 +76,7 @@ pub struct FontConfig {
 impl FontConfig {
     pub const DEFAULT_SIZE: f64 = 12.0;
     pub const MIN_SIZE: f64 = 10.0;
-    pub const MAX_SIZE: f64 = 16.0;
+    pub const MAX_SIZE: f64 = 14.0;
     pub const DEFAULT_WEIGHT: i64 = 600;
     pub const MIN_WEIGHT: i64 = 100;
     pub const MAX_WEIGHT: i64 = 900;
@@ -619,9 +619,9 @@ mod tests {
                     path: dir.path().join("config.toml"),
                     key: "font.size".to_owned(),
                     found: "20".to_owned(),
-                    used: "16".to_owned(),
+                    used: "14".to_owned(),
                     min: "10".to_owned(),
-                    max: "16".to_owned(),
+                    max: "14".to_owned(),
                 },
                 Notice::ConfigValueClamped {
                     path: dir.path().join("config.toml"),
