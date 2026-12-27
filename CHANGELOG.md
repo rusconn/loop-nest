@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-27
+
 ### Changed
 
 - Unified icon sizes and styles across the toolbar and player
