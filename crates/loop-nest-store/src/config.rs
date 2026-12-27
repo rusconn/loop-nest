@@ -22,6 +22,7 @@ pub struct Config {
     pub loudness: LoudnessConfig,
     pub font: FontConfig,
     pub audio: AudioConfig,
+    pub ui: UiConfig,
     pub unknown: toml::Table,
 }
 
@@ -118,6 +119,24 @@ impl Default for AudioConfig {
     fn default() -> Self {
         Self {
             resampling: default_resampling(),
+            unknown: toml::Table::new(),
+        }
+    }
+}
+
+/// UI appearance settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UiConfig {
+    /// The icon style: `"fill"` or `"line"`. Kept as text like
+    /// the resampling name; load normalizes it to a known value.
+    pub icon_style: String,
+    pub unknown: toml::Table,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            icon_style: "fill".to_owned(),
             unknown: toml::Table::new(),
         }
     }
@@ -237,6 +256,14 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Co
     }
     config.audio.unknown = audio;
 
+    let mut ui = take.table(&mut table, "ui");
+    if let Some(icon_style) = take.value(&mut ui, "icon_style", "ui.icon_style", "fill", |v| {
+        v.as_str().map(str::to_owned)
+    }) {
+        config.ui.icon_style = icon_style;
+    }
+    config.ui.unknown = ui;
+
     config.unknown = table;
     config
 }
@@ -323,6 +350,7 @@ fn unknown_keys(config: &Config) -> Vec<String> {
             .keys()
             .map(|key| format!("audio.{key}")),
     );
+    keys.extend(config.ui.unknown.keys().map(|key| format!("ui.{key}")));
     keys
 }
 
@@ -361,6 +389,7 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
     );
     adjust_family(config, path, notices);
     adjust_resampling(config, path, notices);
+    adjust_icon_style(config, path, notices);
 }
 
 /// An empty family name names no font, so it counts as unset and
@@ -399,6 +428,20 @@ fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>
         used: Resampling::default().as_str().to_owned(),
     });
     config.audio.resampling = default_resampling();
+}
+
+/// An unknown icon style falls back to the default.
+fn adjust_icon_style(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
+    if matches!(config.ui.icon_style.as_str(), "fill" | "line") {
+        return;
+    }
+    notices.push(Notice::ConfigValueInvalid {
+        path: path.to_path_buf(),
+        key: "ui.icon_style".to_owned(),
+        found: format!("{:?}", config.ui.icon_style),
+        used: "fill".to_owned(),
+    });
+    "fill".clone_into(&mut config.ui.icon_style);
 }
 
 /// Bring a float setting into range, reporting what changed

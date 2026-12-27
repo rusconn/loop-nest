@@ -50,6 +50,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.set_ui_font_size(font.size as f32);
         #[allow(clippy::cast_possible_truncation)]
         window.set_ui_font_weight(font.weight as i32);
+        window.set_icon_line(controller.ui_config().icon_style == "line");
     }
     platform::clear_window_icon(&window);
 

@@ -7,6 +7,7 @@ import { RoundButton } from "widgets.slint";
 // move the focus out of it, and the filter stays in effect
 // until the query is emptied.
 export component Toolbar inherits HorizontalLayout {
+    in property <bool> icon-line: false;
     in-out property <string> search-query: "";
     in-out property <bool> search-field-focused: false;
     in property <int> search-focus-request: 0;
@@ -56,7 +57,7 @@ export component Toolbar inherits HorizontalLayout {
                     y: (parent.height - self.height) / 2;
                     size: 26px;
                     icon-size: 16px;
-                    icon: @image-url("icons/folder-fill.svg");
+                    icon: root.icon-line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
                     clicked => {
                         root.open-folder();
                     }
@@ -71,7 +72,7 @@ export component Toolbar inherits HorizontalLayout {
                     y: (parent.height - self.height) / 2;
                     size: 26px;
                     icon-size: 16px;
-                    icon: @image-url("icons/files-fill.svg");
+                    icon: root.icon-line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
                     clicked => {
                         root.add-files();
                     }
@@ -99,7 +100,7 @@ export component Toolbar inherits HorizontalLayout {
         }
 
         Image {
-            source: @image-url("icons/search.svg");
+            source: root.icon-line ? @image-url("icons/search-line.svg") : @image-url("icons/search-fill.svg");
             colorize: Palette.foreground;
             width: 16px;
             height: 16px;

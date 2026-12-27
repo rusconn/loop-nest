@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use loop_nest_audio::{Error, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore,
+    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore, UiConfig,
     WindowGeometry, app_paths,
 };
 
@@ -79,6 +79,10 @@ impl Controller {
 
     /// The configured UI font, for the GUI to apply at startup.
     #[must_use]
+    pub fn ui_config(&self) -> &UiConfig {
+        &self.config.config.ui
+    }
+
     pub fn font_config(&self) -> &FontConfig {
         &self.config.config.font
     }

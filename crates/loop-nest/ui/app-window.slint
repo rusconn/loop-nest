@@ -35,6 +35,7 @@ export component AppWindow inherits Window {
     in property <string> ui-font-family: "Menlo";
     in property <length> ui-font-size: 12px;
     in property <int> ui-font-weight: 600;
+    in property <bool> icon-line: false;
     in property <[TrackRow]> tracks;
     in property <int> current-index: -1;
     in property <bool> playing: false;
@@ -169,6 +170,7 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             Toolbar {
+                icon-line: root.icon-line;
                 search-x <=> root.search-x;
                 search-y <=> root.search-y;
                 search-width <=> root.search-width;
@@ -208,6 +210,7 @@ export component AppWindow inherits Window {
                 padding-bottom: 10px;
 
                 player := PlayerPill {
+                    icon-line: root.icon-line;
                     playing: root.playing;
                     has-track: root.has-track;
                     muted: root.muted;
