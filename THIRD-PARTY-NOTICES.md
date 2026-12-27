@@ -7,10 +7,10 @@ This file is generated from the dependency graph with
 
 ## Overview
 
-- [MIT License](#MIT) (484 crates)
+- [MIT License](#MIT) (467 crates)
 - [Unicode License v3](#Unicode-3.0) (26 crates)
-- [Apache License 2.0](#Apache-2.0) (22 crates)
-- [Mozilla Public License 2.0](#MPL-2.0) (14 crates)
+- [Apache License 2.0](#Apache-2.0) (21 crates)
+- [Mozilla Public License 2.0](#MPL-2.0) (13 crates)
 - [GNU General Public License v3.0 only](#GPL-3.0-only) (11 crates)
 - [BSD 3-Clause "New" or "Revised" License](#BSD-3-Clause) (5 crates)
 - [GNU General Public License v3.0 or later](#GPL-3.0-or-later) (5 crates)
@@ -1294,7 +1294,6 @@ Apache License
 Used by:
 - [ab_glyph 0.2.32](https://github.com/alexheretic/ab-glyph)
 - [ab_glyph_rasterizer 0.1.10](https://github.com/alexheretic/ab-glyph)
-- [accesskit_winit 0.34.2](https://github.com/AccessKit/accesskit)
 - [audio-codec-algorithms 0.8.1](https://github.com/karip/audio-codec-algorithms)
 - [gl_generator 0.14.0](https://github.com/brendanzab/gl-rs/)
 - [khronos_api 3.1.0](https://github.com/brendanzab/gl-rs/)
@@ -4800,36 +4799,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [atspi-common 0.13.0](https://github.com/odilia-app/atspi)
-- [atspi-proxies 0.13.0](https://github.com/odilia-app/atspi)
-- [atspi 0.29.0](https://github.com/odilia-app/atspi)
-
-```
-Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - [critical-section 1.2.0](https://github.com/rust-embedded/critical-section)
 
 ```
@@ -5048,7 +5017,6 @@ Used by:
 - [zbus 5.19.0](https://github.com/z-galaxy/zbus/)
 - [zbus_macros 5.19.0](https://github.com/z-galaxy/zbus/)
 - [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/)
-- [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/)
 - [zvariant 5.15.1](https://github.com/z-galaxy/zbus/)
 - [zvariant_derive 5.15.1](https://github.com/z-galaxy/zbus/)
 
@@ -6610,13 +6578,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [accesskit 0.25.2](https://github.com/AccessKit/accesskit)
-- [accesskit_atspi_common 0.21.1](https://github.com/AccessKit/accesskit)
-- [accesskit_consumer 0.39.2](https://github.com/AccessKit/accesskit)
-- [accesskit_ios 0.2.2](https://github.com/AccessKit/accesskit)
-- [accesskit_macos 0.27.2](https://github.com/AccessKit/accesskit)
-- [accesskit_unix 0.24.1](https://github.com/AccessKit/accesskit)
-- [accesskit_windows 0.35.2](https://github.com/AccessKit/accesskit)
 - [block2 0.5.1](https://github.com/madsmtm/objc2)
 - [block2 0.6.2](https://github.com/madsmtm/objc2)
 - [block 0.1.6](http://github.com/SSheldon/rust-block)
@@ -7178,8 +7139,6 @@ Used by:
 - [thiserror 2.0.21](https://github.com/dtolnay/thiserror)
 - [unicode-ident 1.0.27](https://github.com/dtolnay/unicode-ident)
 - [x11-dl 2.21.0](https://github.com/AltF02/x11-rs.git)
-- [zbus-lockstep-macros 0.5.2](https://github.com/luukvanderduim/zbus-lockstep)
-- [zbus-lockstep 0.5.2](https://github.com/luukvanderduim/zbus-lockstep)
 - [zmij 1.0.23](https://github.com/dtolnay/zmij)
 - [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/)
 
@@ -7501,38 +7460,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [phf 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_generator 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_macros 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_shared 0.14.0](https://github.com/rust-phf/rust-phf)
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -8322,7 +8249,6 @@ Used by:
 - [symphonia-bundle-flac 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-bundle-mp3 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-codec-aac 0.6.1](https://github.com/pdeljanov/Symphonia)
-- [symphonia-codec-adpcm 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-codec-pcm 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-codec-vorbis 0.6.1](https://github.com/pdeljanov/Symphonia)
 - [symphonia-common 0.6.1](https://github.com/pdeljanov/Symphonia)
