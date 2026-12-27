@@ -59,7 +59,7 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             size: 26px;
-            icon-size: 18px;
+            icon-size: 16px;
             icon: root.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
             enabled: root.has-track;
             clicked => {
@@ -93,8 +93,8 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             size: 26px;
-            icon-size: 18px;
-            icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
+            icon-size: 17px;
+            icon: root.muted ? @image-url("icons/speaker-slash-fill.svg") : @image-url("icons/speaker-high-fill.svg");
             enabled: root.has-track;
             clicked => {
                 pitch-popup.close();
@@ -108,7 +108,7 @@ export component PlayerPill inherits Rectangle {
                 step: 5;
                 value <=> root.volume;
                 value-text: "\{round(root.volume)}";
-                action-icon: root.muted ? @image-url("icons/volume-mute-solid.svg") : @image-url("icons/volume-up-solid.svg");
+                action-icon: root.muted ? @image-url("icons/speaker-slash-fill.svg") : @image-url("icons/speaker-high-fill.svg");
                 changed(v) => {
                     root.adjusting = true;
                     root.volume-changed(v);
@@ -147,7 +147,7 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             size: 26px;
-            icon-size: 18px;
+            icon-size: 17px;
             icon: @image-url("icons/tuning-fork.svg");
             enabled: root.has-track;
             clicked => {
