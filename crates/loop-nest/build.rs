@@ -5,7 +5,7 @@ fn main() {
         "ui/app.slint"
     };
     slint_build::compile(entry).expect("failed to compile the Slint UI");
-    embed_windows_icon();
+    embed_windows_resources();
 }
 
 /// Embed the app icon in the .exe, so Explorer and the taskbar
@@ -15,7 +15,7 @@ fn main() {
 /// instead of failing. (In a build script, cfg(windows) is
 /// the host.)
 #[cfg(windows)]
-fn embed_windows_icon() {
+fn embed_windows_resources() {
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon("AppIcon.ico");
     // The name Windows shows for the app (task manager, media
@@ -23,10 +23,13 @@ fn embed_windows_icon() {
     // winresource defaults to.
     resource.set("ProductName", "LoopNest");
     resource.set("FileDescription", "LoopNest");
+    // The segment heap generally uses less memory than the
+    // default NT heap.
+    resource.set_manifest_file("manifest.xml");
     resource
         .compile()
         .expect("failed to embed the Windows icon");
 }
 
 #[cfg(not(windows))]
-fn embed_windows_icon() {}
+fn embed_windows_resources() {}
