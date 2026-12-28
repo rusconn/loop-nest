@@ -587,8 +587,8 @@ fn worker_loop(cmd_rx: mpsc::Receiver<Command>, shared: Arc<Shared>, device_rate
             }
             continue;
         };
-        // The queue holds about 4 seconds of source frames.
-        let capacity_frames = (active.feeder().sample_rate() as usize) * 4;
+        // The queue holds about 1 second of source frames.
+        let capacity_frames = active.feeder().sample_rate() as usize;
         if shared.queued_frames.load(Ordering::Relaxed) < capacity_frames {
             match active.next_chunk() {
                 Some(chunk) => {
