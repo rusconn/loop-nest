@@ -38,7 +38,7 @@ pub fn measure_loudness(path: &Path) -> Result<Loudness> {
     let mut peak = 0f32;
     let mut frames = 0u64;
     loop {
-        let (start, samples) = feeder.take(65536);
+        let (start, samples) = feeder.take(8192);
         if samples.is_empty() {
             break;
         }
