@@ -44,7 +44,7 @@ Download the archive for your platform from the [Releases](https://github.com/ru
 1. Unzip the archive and put `loop-nest.exe` wherever you like.
 2. The executable is not signed, so SmartScreen may block the first launch. Choose **More info**, then **Run anyway**.
 
-The Windows media controls show LoopNest as an unknown application: Windows names the app there from its installed identity, which a portable executable does not have.
+On Windows, LoopNest creates a Start-menu shortcut on first launch so the media controls can show its name; the shortcut is recreated if deleted.
 
 ### Linux
 
