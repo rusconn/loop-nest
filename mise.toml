@@ -26,9 +26,10 @@ run = [
 
 [tasks.clippy]
 description = "Lint the whole workspace for every shipped target (warnings are errors)"
+env = { CARGO_BUILD_WARNINGS = "deny" }
 run = [
-  "cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings",
-  "cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
+  "cargo clippy --workspace --all-targets --target aarch64-apple-darwin",
+  "cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc",
   # The Linux target needs ALSA/dbus/fontconfig sysroots via pkg-config,
   # which only a Linux host provides; elsewhere CI covers it.
   "if [ \"$(uname)\" = Linux ]; then cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu; else echo 'skip linux target (needs a Linux host)'; fi",
