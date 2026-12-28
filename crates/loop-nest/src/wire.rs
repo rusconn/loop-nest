@@ -326,15 +326,51 @@ fn wire_pitch_stepped(
 }
 
 /// Re-apply a query: filter the library and refresh the list.
+/// When the filter clears, the loaded track (playing or
+/// paused) is brought back into view: the full list returns
+/// around wherever the filtered list was scrolled, which
+/// rarely contains it.
 pub(crate) fn apply_query(
-    _window: &AppWindow,
+    window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     query: &str,
 ) {
-    let mut controller = controller.borrow_mut();
-    controller.set_query(query);
-    model.set_vec(track_rows(&controller));
+    let rows = {
+        let mut controller = controller.borrow_mut();
+        let was_filtering = controller.is_filtering();
+        // The loaded track's row in the filtered list, so the
+        // UI can keep its screen position if it was visible.
+        let from_row = if was_filtering {
+            controller.current_index().and_then(|index| {
+                controller
+                    .visible()
+                    .iter()
+                    .position(|&visible| visible == index)
+            })
+        } else {
+            None
+        };
+        controller.set_query(query);
+        model.set_vec(track_rows(&controller));
+        if was_filtering && !controller.is_filtering() {
+            controller.current_index().and_then(|index| {
+                controller
+                    .visible()
+                    .iter()
+                    .position(|&visible| visible == index)
+                    .map(|to_row| (from_row, to_row))
+            })
+        } else {
+            None
+        }
+    };
+    if let Some((from_row, to_row)) = rows {
+        window
+            .set_scroll_from_row(from_row.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)));
+        window.set_scroll_to_row(i32::try_from(to_row).unwrap_or(i32::MAX));
+        window.set_scroll_to_request(window.get_scroll_to_request() + 1);
+    }
 }
 
 pub(crate) fn wire_search(

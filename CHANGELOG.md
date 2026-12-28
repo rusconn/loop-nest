@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Clearing the search filter now scrolls the loaded track back into view
+
 ### Changed
 
 - Reduced memory use during playback on Windows

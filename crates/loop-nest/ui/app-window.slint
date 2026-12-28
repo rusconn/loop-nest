@@ -62,6 +62,12 @@ export component AppWindow inherits Window {
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
     in-out property <bool> scroll-active: false;
+    // Bring-a-row-into-view request for the track list (see
+    // track-list.slint), driven from Rust when the search
+    // filter clears.
+    in-out property <int> scroll-to-row: -1;
+    in-out property <int> scroll-from-row: -1;
+    in-out property <int> scroll-to-request: 0;
     // The search field is always visible in the toolbar. The
     // filter stays in effect until the query is emptied.
     in-out property <string> search-query: "";
@@ -190,6 +196,9 @@ export component AppWindow inherits Window {
                 tracks: root.tracks;
                 current-index: root.current-index;
                 scroll-active <=> root.scroll-active;
+                scroll-to-row: root.scroll-to-row;
+                scroll-from-row: root.scroll-from-row;
+                scroll-to-request: root.scroll-to-request;
                 select-track(i) => {
                     root.select-track(i);
                 }
