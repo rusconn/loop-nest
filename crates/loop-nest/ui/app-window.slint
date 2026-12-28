@@ -65,6 +65,7 @@ export component AppWindow inherits Window {
     // Bring-a-row-into-view request for the track list (see
     // track-list.slint), driven from Rust when the search
     // filter clears.
+    in-out property <bool> scroll-to-top: false;
     in-out property <int> scroll-to-row: -1;
     in-out property <int> scroll-from-row: -1;
     in-out property <int> scroll-to-request: 0;
@@ -196,6 +197,7 @@ export component AppWindow inherits Window {
                 tracks: root.tracks;
                 current-index: root.current-index;
                 scroll-active <=> root.scroll-active;
+                scroll-to-top: root.scroll-to-top;
                 scroll-to-row: root.scroll-to-row;
                 scroll-from-row: root.scroll-from-row;
                 scroll-to-request: root.scroll-to-request;

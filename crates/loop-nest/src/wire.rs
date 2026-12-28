@@ -326,17 +326,23 @@ fn wire_pitch_stepped(
 }
 
 /// Re-apply a query: filter the library and refresh the list.
-/// When the filter clears, the loaded track (playing or
-/// paused) is brought back into view: the full list returns
-/// around wherever the filtered list was scrolled, which
-/// rarely contains it.
+/// Applying a filter scrolls to the top of its results, so
+/// the first match (what Enter plays) is in view. When the
+/// filter clears, the loaded track (playing or paused) is
+/// brought back into view: the full list returns around
+/// wherever the filtered list was scrolled, which rarely
+/// contains it.
 pub(crate) fn apply_query(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
     query: &str,
 ) {
-    let rows = {
+    enum Scroll {
+        Top,
+        Row { from: Option<usize>, to: usize },
+    }
+    let scroll = {
         let mut controller = controller.borrow_mut();
         let was_filtering = controller.is_filtering();
         // The loaded track's row in the filtered list, so the
@@ -353,23 +359,33 @@ pub(crate) fn apply_query(
         };
         controller.set_query(query);
         model.set_vec(track_rows(&controller));
-        if was_filtering && !controller.is_filtering() {
+        if controller.is_filtering() {
+            Some(Scroll::Top)
+        } else if was_filtering {
             controller.current_index().and_then(|index| {
                 controller
                     .visible()
                     .iter()
                     .position(|&visible| visible == index)
-                    .map(|to_row| (from_row, to_row))
+                    .map(|to| Scroll::Row { from: from_row, to })
             })
         } else {
             None
         }
     };
-    if let Some((from_row, to_row)) = rows {
-        window
-            .set_scroll_from_row(from_row.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)));
-        window.set_scroll_to_row(i32::try_from(to_row).unwrap_or(i32::MAX));
-        window.set_scroll_to_request(window.get_scroll_to_request() + 1);
+    match scroll {
+        Some(Scroll::Top) => {
+            window.set_scroll_to_top(true);
+            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
+        }
+        Some(Scroll::Row { from, to }) => {
+            window.set_scroll_to_top(false);
+            window
+                .set_scroll_from_row(from.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)));
+            window.set_scroll_to_row(i32::try_from(to).unwrap_or(i32::MAX));
+            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
+        }
+        None => {}
     }
 }
 

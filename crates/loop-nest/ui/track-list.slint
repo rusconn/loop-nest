@@ -11,13 +11,16 @@ export component TrackList inherits Rectangle {
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
     in-out property <bool> scroll-active: false;
-    // A request to bring a row into view (the loaded track,
-    // when the search filter clears), applied when the
-    // request counter changes: scroll-to-row is the row
-    // ordinal in the shown list, scroll-from-row its ordinal
-    // in the list just replaced (-1: it was not in it). A row
-    // that was fully visible keeps its screen position;
-    // otherwise it is centered, clamped to the scroll range.
+    // A scroll request, applied when the request counter
+    // changes: either to the top (a search filter was just
+    // applied), or to bring a row into view (the loaded
+    // track, when the filter clears). For the latter,
+    // scroll-to-row is the row ordinal in the shown list and
+    // scroll-from-row its ordinal in the list just replaced
+    // (-1: it was not in it). A row that was fully visible
+    // keeps its screen position; otherwise it is centered,
+    // clamped to the scroll range.
+    in property <bool> scroll-to-top: false;
     in property <int> scroll-to-row: -1;
     in property <int> scroll-from-row: -1;
     in property <int> scroll-to-request: 0;
@@ -75,7 +78,9 @@ export component TrackList inherits Rectangle {
     }
 
     changed scroll-to-request => {
-        if root.scroll-to-row >= 0 {
+        if root.scroll-to-top {
+            flick.content-y = 0px;
+        } else if root.scroll-to-row >= 0 {
             let row-h = 26px;
             let top = root.scroll-to-row * row-h;
             // The row count, not the layout's preferred

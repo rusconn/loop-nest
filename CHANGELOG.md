@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Applying a search filter now scrolls to the top of the results
 - Reduced memory use during playback on Windows
 
 ## [0.15.1] - 2026-12-28
