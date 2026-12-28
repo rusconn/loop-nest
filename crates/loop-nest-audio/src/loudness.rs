@@ -2,7 +2,10 @@
 //! normalization. Streaming: the whole track is decoded once, but
 //! only per-block energies are kept.
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use crate::{Feeder, Result, probe::probe_track};
 
@@ -22,6 +25,16 @@ pub struct Loudness {
 /// # Errors
 /// Returns the probe/feeder errors for unreadable files.
 pub fn measure_loudness(path: &Path) -> Result<Loudness> {
+    measure_loudness_cancellable(path, &AtomicBool::new(false))
+}
+
+/// Like `measure_loudness`, but stops early when `cancel` is set,
+/// returning an error.
+///
+/// # Errors
+/// Returns the probe/feeder errors for unreadable files, or an
+/// error when cancelled.
+pub fn measure_loudness_cancellable(path: &Path, cancel: &AtomicBool) -> Result<Loudness> {
     let (params, track_id, info) = probe_track(path)?;
     let mut feeder = Feeder::open(path, &params, track_id)?;
     let channels = feeder.channels();
@@ -38,6 +51,9 @@ pub fn measure_loudness(path: &Path) -> Result<Loudness> {
     let mut peak = 0f32;
     let mut frames = 0u64;
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(crate::Error::Cancelled);
+        }
         let (start, samples) = feeder.take(8192);
         if samples.is_empty() {
             break;

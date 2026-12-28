@@ -10,6 +10,8 @@ pub enum Error {
     Format(String),
     #[error("decode: {0}")]
     Decode(String),
+    #[error("cancelled")]
+    Cancelled,
     #[error("output: {0}")]
     Output(String),
 }

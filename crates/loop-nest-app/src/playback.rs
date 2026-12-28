@@ -2,11 +2,15 @@
 //! loudness measurements that gate a track's start.
 
 use std::{
-    sync::mpsc::{Receiver, TryRecvError, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, TryRecvError, channel},
+    },
     thread,
 };
 
-use loop_nest_audio::{Engine, Error, measure_loudness, normalization_gain};
+use loop_nest_audio::{Engine, Error, measure_loudness_cancellable, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Resampling, Track, TrackSettings, Volume};
 use loop_nest_store::LoudnessRecord;
 
@@ -20,6 +24,7 @@ struct PendingMeasurement {
     index: usize,
     start_when_done: bool,
     receiver: Receiver<Option<LoudnessRecord>>,
+    cancel: Arc<AtomicBool>,
 }
 
 /// What a transport action needs from the caller: nothing, or
@@ -123,23 +128,30 @@ impl Playback {
         if let Some(pending) = self
             .pending_measurements
             .iter_mut()
-            .find(|pending| pending.track.id == track.id)
+            .find(|pending| pending.track.id == track.id && !pending.cancel.load(Ordering::Relaxed))
         {
             pending.index = index;
             pending.start_when_done = true;
             return Ok(());
         }
+        for pending in &self.pending_measurements {
+            pending.cancel.store(true, Ordering::Relaxed);
+        }
         let (sender, receiver) = channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let thread_cancel = Arc::clone(&cancel);
         let path = track.path.clone();
         let wake = self.wake.clone();
         thread::spawn(move || {
-            let record = measure_loudness(&path).ok().and_then(|measured| {
-                let lufs = measured.loop_lufs.unwrap_or(measured.integrated_lufs);
-                lufs.is_finite().then_some(LoudnessRecord {
-                    lufs,
-                    peak_dbfs: measured.peak_dbfs,
-                })
-            });
+            let record = measure_loudness_cancellable(&path, &thread_cancel)
+                .ok()
+                .and_then(|measured| {
+                    let lufs = measured.loop_lufs.unwrap_or(measured.integrated_lufs);
+                    lufs.is_finite().then_some(LoudnessRecord {
+                        lufs,
+                        peak_dbfs: measured.peak_dbfs,
+                    })
+                });
             let _ = sender.send(record);
             crate::notify(&wake);
         });
@@ -148,6 +160,7 @@ impl Playback {
             index,
             start_when_done: true,
             receiver,
+            cancel,
         });
         Ok(())
     }
