@@ -325,21 +325,33 @@ fn wire_pitch_stepped(
     });
 }
 
+/// What a search session remembers from before the filter
+/// was applied: where the list was scrolled, and which
+/// track was loaded. Clearing the filter restores the
+/// scroll position, unless a different track was played
+/// from the results, which is brought into view instead.
+pub(crate) struct SearchSession {
+    saved_y: f32,
+    loaded: Option<usize>,
+}
+
 /// Re-apply a query: filter the library and refresh the list.
 /// Applying a filter scrolls to the top of its results, so
-/// the first match (what Enter plays) is in view. When the
-/// filter clears, the loaded track (playing or paused) is
-/// brought back into view: the full list returns around
-/// wherever the filtered list was scrolled, which rarely
-/// contains it.
+/// the first match (what Enter plays) is in view. Clearing
+/// it restores the scroll position from before the search,
+/// unless a track was played from the results: that track
+/// keeps its screen position if it was visible, and is
+/// centered otherwise.
 pub(crate) fn apply_query(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     model: &Rc<VecModel<TrackRow>>,
+    session: &Rc<RefCell<Option<SearchSession>>>,
     query: &str,
 ) {
     enum Scroll {
         Top,
+        Restore(f32),
         Row { from: Option<usize>, to: usize },
     }
     let scroll = {
@@ -357,18 +369,31 @@ pub(crate) fn apply_query(
         } else {
             None
         };
+        let before = SearchSession {
+            saved_y: window.get_list_content_y(),
+            loaded: controller.current_index(),
+        };
         controller.set_query(query);
         model.set_vec(track_rows(&controller));
         if controller.is_filtering() {
+            if !was_filtering {
+                *session.borrow_mut() = Some(before);
+            }
             Some(Scroll::Top)
         } else if was_filtering {
-            controller.current_index().and_then(|index| {
-                controller
+            let session = session.borrow_mut().take();
+            let played = controller
+                .current_index()
+                .filter(|&index| session.as_ref().is_none_or(|s| s.loaded != Some(index)));
+            match (session, played) {
+                (Some(session), None) => Some(Scroll::Restore(session.saved_y)),
+                (_, Some(index)) => controller
                     .visible()
                     .iter()
                     .position(|&visible| visible == index)
-                    .map(|to| Scroll::Row { from: from_row, to })
-            })
+                    .map(|to| Scroll::Row { from: from_row, to }),
+                (None, None) => None,
+            }
         } else {
             None
         }
@@ -376,10 +401,18 @@ pub(crate) fn apply_query(
     match scroll {
         Some(Scroll::Top) => {
             window.set_scroll_to_top(true);
+            window.set_scroll_to_saved(false);
+            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
+        }
+        Some(Scroll::Restore(saved_y)) => {
+            window.set_scroll_to_top(false);
+            window.set_scroll_to_saved(true);
+            window.set_scroll_saved_y(saved_y);
             window.set_scroll_to_request(window.get_scroll_to_request() + 1);
         }
         Some(Scroll::Row { from, to }) => {
             window.set_scroll_to_top(false);
+            window.set_scroll_to_saved(false);
             window
                 .set_scroll_from_row(from.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)));
             window.set_scroll_to_row(i32::try_from(to).unwrap_or(i32::MAX));
@@ -396,15 +429,17 @@ pub(crate) fn wire_search(
     notifier: &Rc<Notifier>,
     tick: &Rc<SyncTick>,
 ) {
+    let session: Rc<RefCell<Option<SearchSession>>> = Rc::new(RefCell::new(None));
     window.on_search_edited({
         let controller = controller.clone();
         let model = model.clone();
+        let session = session.clone();
         let weak = window.as_weak();
         move |text| {
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            apply_query(&window, &controller, &model, text.as_str());
+            apply_query(&window, &controller, &model, &session, text.as_str());
         }
     });
 
@@ -415,6 +450,7 @@ pub(crate) fn wire_search(
     window.on_search_edit_key({
         let controller = controller.clone();
         let model = model.clone();
+        let session = session.clone();
         let weak = window.as_weak();
         let kill: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
         move |key, shift, anchor, cursor| {
@@ -436,7 +472,7 @@ pub(crate) fn wire_search(
             };
             if let Some(new_text) = &edit.text {
                 window.set_search_query(new_text.as_str().into());
-                apply_query(&window, &controller, &model, new_text);
+                apply_query(&window, &controller, &model, &session, new_text);
             }
             let anchor = i32::try_from(edit.anchor).unwrap_or(i32::MAX);
             let cursor = i32::try_from(edit.cursor).unwrap_or(i32::MAX);

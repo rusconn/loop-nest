@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Clearing the search filter now scrolls the loaded track back into view
+- Clearing the search filter now restores the scroll position from before the search, or keeps the track played from the results in view
 
 ### Changed
 

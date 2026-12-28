@@ -11,16 +11,22 @@ export component TrackList inherits Rectangle {
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
     in-out property <bool> scroll-active: false;
+    // The list's scroll offset, mirrored for Rust to record
+    // where the list was before a search.
+    in-out property <length> content-y <=> flick.content-y;
     // A scroll request, applied when the request counter
-    // changes: either to the top (a search filter was just
-    // applied), or to bring a row into view (the loaded
-    // track, when the filter clears). For the latter,
-    // scroll-to-row is the row ordinal in the shown list and
-    // scroll-from-row its ordinal in the list just replaced
-    // (-1: it was not in it). A row that was fully visible
-    // keeps its screen position; otherwise it is centered,
-    // clamped to the scroll range.
+    // changes: to the top (a search filter was just
+    // applied), back to a saved offset (the filter cleared
+    // without playing a result), or to bring a row into
+    // view (a result was played and the filter cleared).
+    // For the latter, scroll-to-row is the row ordinal in
+    // the shown list and scroll-from-row its ordinal in the
+    // list just replaced (-1: it was not in it). A row that
+    // was fully visible keeps its screen position;
+    // otherwise it is centered, clamped to the scroll range.
     in property <bool> scroll-to-top: false;
+    in property <bool> scroll-to-saved: false;
+    in property <length> scroll-saved-y: 0;
     in property <int> scroll-to-row: -1;
     in property <int> scroll-from-row: -1;
     in property <int> scroll-to-request: 0;
@@ -78,15 +84,17 @@ export component TrackList inherits Rectangle {
     }
 
     changed scroll-to-request => {
+        let row-h = 26px;
+        // The row count, not the layout's preferred height:
+        // the model may have just been replaced and the
+        // layout not yet recomputed.
+        let max-offset = max(0px, root.tracks.length * row-h - flick.height);
         if root.scroll-to-top {
             flick.content-y = 0px;
+        } else if root.scroll-to-saved {
+            flick.content-y = clamp(root.scroll-saved-y, -max-offset, 0px);
         } else if root.scroll-to-row >= 0 {
-            let row-h = 26px;
             let top = root.scroll-to-row * row-h;
-            // The row count, not the layout's preferred
-            // height: the model may have just been replaced
-            // and the layout not yet recomputed.
-            let max-offset = max(0px, root.tracks.length * row-h - flick.height);
             // Where the row sat on screen in the replaced list:
             // content-y still holds that list's scroll offset.
             let screen-y = root.scroll-from-row * row-h + flick.content-y;
