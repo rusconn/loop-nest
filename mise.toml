@@ -16,10 +16,11 @@ depends = ["clippy", "fmt-check"]
 
 [tasks.fix]
 description = "Apply automatic fixes (clippy and formatters)"
+env = { CARGO_BUILD_WARNINGS = "deny" }
 run = [
-  "cargo clippy --fix --workspace --all-targets --target aarch64-apple-darwin --allow-dirty --allow-no-vcs -- -D warnings",
-  "cargo clippy --fix --workspace --all-targets --target x86_64-pc-windows-msvc --allow-dirty --allow-no-vcs -- -D warnings",
-  "if [ \"$(uname)\" = Linux ]; then cargo clippy --fix --workspace --all-targets --target x86_64-unknown-linux-gnu --allow-dirty --allow-no-vcs -- -D warnings; else echo 'skip linux target (needs a Linux host)'; fi",
+  "cargo clippy --fix --workspace --all-targets --target aarch64-apple-darwin --allow-dirty --allow-no-vcs",
+  "cargo clippy --fix --workspace --all-targets --target x86_64-pc-windows-msvc --allow-dirty --allow-no-vcs",
+  "if [ \"$(uname)\" = Linux ]; then cargo clippy --fix --workspace --all-targets --target x86_64-unknown-linux-gnu --allow-dirty --allow-no-vcs; else echo 'skip linux target (needs a Linux host)'; fi",
   { task = "fmt" },
 ]
 
@@ -30,7 +31,7 @@ run = [
   "cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
   # The Linux target needs ALSA/dbus/fontconfig sysroots via pkg-config,
   # which only a Linux host provides; elsewhere CI covers it.
-  "if [ \"$(uname)\" = Linux ]; then cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings; else echo 'skip linux target (needs a Linux host)'; fi",
+  "if [ \"$(uname)\" = Linux ]; then cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu; else echo 'skip linux target (needs a Linux host)'; fi",
 ]
 
 [tasks.fmt]
