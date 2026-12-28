@@ -7,12 +7,7 @@ import { Notice, DropOverlay } from "overlays.slint";
 
 export component AppWindow inherits Window {
     title: "LoopNest";
-    // The taskbar/dock icon where the OS takes it from the
-    // window (Linux); the macOS bundle icon covers macOS.
-    // Windows clears this in Rust and uses the icon embedded
-    // in the executable, which renders with its transparency
-    // intact where the runtime-set window icon does not.
-    in property <image> window-icon: @image-url("../AppIcon-256.png");
+    in property <image> window-icon;
     icon: root.window-icon;
     // System monospace everywhere: tabular digits keep the
     // transport from jittering, and a system font costs no

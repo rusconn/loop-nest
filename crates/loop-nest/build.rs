@@ -1,5 +1,10 @@
 fn main() {
-    slint_build::compile("ui/app.slint").expect("failed to compile the Slint UI");
+    let entry = if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        "ui/app-linux.slint"
+    } else {
+        "ui/app.slint"
+    };
+    slint_build::compile(entry).expect("failed to compile the Slint UI");
     embed_windows_icon();
 }
 

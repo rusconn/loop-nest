@@ -1,5 +1,3 @@
-use crate::AppWindow;
-
 pub(crate) mod media;
 
 /// The platform's system monospace, by family name (see
@@ -9,8 +7,6 @@ pub(crate) mod media;
 pub(crate) const UI_FONT_FAMILY: &str = "Menlo";
 
 pub(crate) fn prepare() {}
-
-pub(crate) fn clear_window_icon(_window: &AppWindow) {}
 
 pub(crate) fn dress_window(window: &slint::Window) {
     match_title_bar_to_background(window);
@@ -50,3 +46,4 @@ fn match_title_bar_to_background(window: &slint::Window) {
         let _: () = msg_send![ns_window, setTitlebarAppearsTransparent: true];
     }
 }
+pub(crate) fn set_window_icon(_window: &crate::AppWindow) {}

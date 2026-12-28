@@ -1,5 +1,3 @@
-use crate::AppWindow;
-
 pub(crate) mod media;
 
 /// The platform's system monospace, by family name (see
@@ -15,6 +13,9 @@ pub(crate) fn prepare() {
     let _ = slint::set_xdg_app_id("io.github.rusconn.loop-nest");
 }
 
-pub(crate) fn clear_window_icon(_window: &AppWindow) {}
-
 pub(crate) fn dress_window(_window: &slint::Window) {}
+pub(crate) fn set_window_icon(window: &crate::AppWindow) {
+    use slint::ComponentHandle;
+
+    window.set_window_icon(window.global::<crate::LinuxIcon>().get_icon());
+}

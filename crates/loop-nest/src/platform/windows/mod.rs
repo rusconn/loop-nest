@@ -1,5 +1,3 @@
-use crate::AppWindow;
-
 pub(crate) mod media;
 
 /// The platform's system monospace, by family name (see
@@ -213,15 +211,6 @@ fn ensure_start_menu_shortcut() {
     }
 }
 
-/// No Slint window icon on Windows: its transparency does
-/// not survive in the title bar, taskbar, and task manager
-/// (black corners and speckles). The icons there are set
-/// from the executable's embedded icon instead, once the
-/// native window exists (see `dress_window`).
-pub(crate) fn clear_window_icon(window: &AppWindow) {
-    window.set_window_icon(slint::Image::default());
-}
-
 pub(crate) fn dress_window(window: &slint::Window) {
     set_caption_colors(window);
     set_window_icons(window);
@@ -326,3 +315,4 @@ fn set_window_icons(window: &slint::Window) {
         }
     }
 }
+pub(crate) fn set_window_icon(_window: &crate::AppWindow) {}

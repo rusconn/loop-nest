@@ -1,0 +1,9 @@
+export { AppWindow } from "app-window.slint";
+export { TrackRow } from "track-list.slint";
+
+// Linux takes the taskbar icon from the window; macOS uses the
+// bundle icon and Windows the icon embedded in the executable,
+// so only this entry embeds the bitmap.
+export global LinuxIcon {
+    out property <image> icon: @image-url("../AppIcon-256.png");
+}
