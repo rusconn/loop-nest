@@ -1,4 +1,5 @@
 import { Palette } from "theme.slint";
+import { Actions } from "actions.slint";
 export component RoundButton inherits Rectangle {
     in property <image> icon;
     in property <length> size: 34px;
@@ -75,7 +76,6 @@ export component SeekBar inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     out property <length> knob-x: root.track-inset + root.track-w * root.fraction;
     callback released(float);
-    callback seek-relative(float);
 
     height: 26px;
     opacity: root.enabled ? 1 : 0.4;
@@ -141,11 +141,11 @@ export component SeekBar inherits Rectangle {
                 return reject;
             }
             if event.text == Key.LeftArrow {
-                root.seek-relative(-5);
+                Actions.seek-relative(-5);
                 return accept;
             }
             if event.text == Key.RightArrow {
-                root.seek-relative(5);
+                Actions.seek-relative(5);
                 return accept;
             }
             reject
@@ -293,16 +293,10 @@ export component ShortcutKeys inherits FocusScope {
     // While suspended every key is rejected, so a text field
     // elsewhere in the window can take the keys as typing.
     in property <bool> suspend: false;
-    callback seek-relative(float);
-    callback step-volume(float);
-    callback step-pitch(float);
-    callback toggle-playback();
-    callback toggle-mute();
-    callback find();
-    callback open-folder();
-    callback add-files();
     // Plain up/down arrows: only the popups use them, to step
-    // the very control they host.
+    // the very control they host. Elsewhere they are rejected,
+    // not swallowed.
+    in property <bool> plain-step-enabled: false;
     callback plain-step(float);
 
     key-pressed(event) => {
@@ -310,17 +304,17 @@ export component ShortcutKeys inherits FocusScope {
         // with nothing loaded yet, and harmless while suspended
         // (the field is already open then).
         if event.text == "f" && event.modifiers.control && !event.modifiers.shift {
-            root.find();
+            Actions.find();
             return accept;
         }
         // Opening is likewise useful before anything is loaded,
         // and while suspended it cannot be typing.
         if event.text == "o" && event.modifiers.control && !event.modifiers.shift {
-            root.open-folder();
+            Actions.open-folder();
             return accept;
         }
         if event.text == "O" && event.modifiers.control && event.modifiers.shift {
-            root.add-files();
+            Actions.add-files();
             return accept;
         }
         if root.suspend || !root.has-track {
@@ -328,43 +322,43 @@ export component ShortcutKeys inherits FocusScope {
         }
         let plain = !event.modifiers.shift && !event.modifiers.control;
         if event.text == Key.LeftArrow && plain {
-            root.seek-relative(-5);
+            Actions.seek-relative(-5);
             return accept;
         }
         if event.text == Key.RightArrow && plain {
-            root.seek-relative(5);
+            Actions.seek-relative(5);
             return accept;
         }
         if event.text == Key.UpArrow && event.modifiers.control && !event.modifiers.shift {
-            root.step-volume(5);
+            Actions.step-volume(5);
             return accept;
         }
         if event.text == Key.DownArrow && event.modifiers.control && !event.modifiers.shift {
-            root.step-volume(-5);
+            Actions.step-volume(-5);
             return accept;
         }
         if event.text == Key.UpArrow && event.modifiers.shift && !event.modifiers.control {
-            root.step-pitch(1);
+            Actions.step-pitch(1);
             return accept;
         }
         if event.text == Key.DownArrow && event.modifiers.shift && !event.modifiers.control {
-            root.step-pitch(-1);
+            Actions.step-pitch(-1);
             return accept;
         }
-        if event.text == Key.UpArrow && plain {
+        if event.text == Key.UpArrow && plain && root.plain-step-enabled {
             root.plain-step(1);
             return accept;
         }
-        if event.text == Key.DownArrow && plain {
+        if event.text == Key.DownArrow && plain && root.plain-step-enabled {
             root.plain-step(-1);
             return accept;
         }
         if (event.text == Key.Space || event.text == "p") && plain {
-            root.toggle-playback();
+            Actions.toggle-playback();
             return accept;
         }
         if event.text == "m" && plain {
-            root.toggle-mute();
+            Actions.toggle-mute();
             return accept;
         }
         reject

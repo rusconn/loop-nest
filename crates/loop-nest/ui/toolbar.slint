@@ -1,4 +1,5 @@
 import { Palette } from "theme.slint";
+import { Actions } from "actions.slint";
 import { RoundButton } from "widgets.slint";
 
 // The top area: the openers grouped in one island on the
@@ -15,8 +16,6 @@ export component Toolbar inherits HorizontalLayout {
     in property <int> search-selection-anchor: 0;
     in property <int> search-selection-cursor: 0;
     in property <int> search-selection-request: 0;
-    callback open-folder();
-    callback add-files();
     callback search-edited(string);
     callback search-accepted();
     callback search-edit-key(string, bool, int, int);
@@ -59,7 +58,7 @@ export component Toolbar inherits HorizontalLayout {
                     icon-size: 16px;
                     icon: root.icon-line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
                     clicked => {
-                        root.open-folder();
+                        Actions.open-folder();
                     }
                 }
             }
@@ -74,7 +73,7 @@ export component Toolbar inherits HorizontalLayout {
                     icon-size: 16px;
                     icon: root.icon-line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
                     clicked => {
-                        root.add-files();
+                        Actions.add-files();
                     }
                 }
             }

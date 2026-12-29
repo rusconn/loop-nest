@@ -15,7 +15,7 @@ use loop_nest_core::{Pitch, Volume};
 use loop_nest_store::Notice;
 
 use crate::{
-    AppWindow, TrackRow, geometry,
+    Actions, AppWindow, TrackRow, geometry,
     notifier::Notifier,
     platform,
     sync::{SyncTick, apply_open, sync_transport, track_rows},
@@ -82,7 +82,7 @@ pub(crate) fn wire_transport(
         }
     });
 
-    window.on_toggle_playback({
+    window.global::<Actions>().on_toggle_playback({
         let controller = controller.clone();
         let notifier = notifier.clone();
         let tick = tick.clone();
@@ -110,7 +110,7 @@ pub(crate) fn wire_transport(
         }
     });
 
-    window.on_seek_relative({
+    window.global::<Actions>().on_seek_relative({
         let controller = controller.clone();
         let tick = tick.clone();
         move |delta| {
@@ -118,6 +118,33 @@ pub(crate) fn wire_transport(
             tick.run();
         }
     });
+}
+
+/// Apply a volume value live (slider drag or keyboard step):
+/// snap to steps of 5, as in the Web version, reflect it in
+/// the UI, and unmute — the value shown is what should be
+/// heard. Returns the snapped value.
+fn apply_volume(window: &AppWindow, controller: &Rc<RefCell<Controller>>, value: f32) -> f32 {
+    let value = snap_volume(value);
+    window.set_volume(value);
+    let mut controller = controller.borrow_mut();
+    if controller.muted() {
+        controller.set_muted(false);
+    }
+    controller.apply_volume(Volume::new(to_percent(value)));
+    value
+}
+
+/// Apply a pitch value live: snap to steps of 1 percent and
+/// reflect it in the UI; the new rate applies at the
+/// player's output. Returns the snapped value.
+fn apply_pitch(window: &AppWindow, controller: &Rc<RefCell<Controller>>, value: f32) -> f32 {
+    let value = value.round();
+    window.set_pitch(value);
+    controller
+        .borrow()
+        .apply_pitch(Pitch::new(to_percent(value)));
+    value
 }
 
 pub(crate) fn wire_settings(
@@ -132,19 +159,9 @@ pub(crate) fn wire_settings(
         let controller = controller.clone();
         let weak = window.as_weak();
         move |value| {
-            // The volume moves in steps of 5, as in the Web version:
-            // snap the slider itself so the drag lands on a step.
-            let value = snap_volume(value);
             if let Some(window) = weak.upgrade() {
-                window.set_volume(value);
+                apply_volume(&window, &controller, value);
             }
-            // Dragging the volume out of a mute unmutes: the
-            // slider's value is what should be heard.
-            let mut controller = controller.borrow_mut();
-            if controller.muted() {
-                controller.set_muted(false);
-            }
-            controller.apply_volume(Volume::new(to_percent(value)));
         }
     });
 
@@ -174,16 +191,9 @@ pub(crate) fn wire_settings(
         let controller = controller.clone();
         let weak = window.as_weak();
         move |value| {
-            // The pitch moves in steps of 1 percent: snap the
-            // slider itself so the drag lands on a step. The new
-            // rate applies live at the player's output.
-            let value = value.round();
             if let Some(window) = weak.upgrade() {
-                window.set_pitch(value);
+                apply_pitch(&window, &controller, value);
             }
-            controller
-                .borrow()
-                .apply_pitch(Pitch::new(to_percent(value)));
         }
     });
 
@@ -210,7 +220,7 @@ pub(crate) fn wire_settings(
 
     wire_stepped(window, controller, notifier, &volume_timer, &pitch_timer);
 
-    window.on_toggle_mute({
+    window.global::<Actions>().on_toggle_mute({
         let controller = controller.clone();
         let weak = window.as_weak();
         move || {
@@ -246,24 +256,61 @@ fn wire_stepped(
     volume_timer: &Rc<Timer>,
     pitch_timer: &Rc<Timer>,
 ) {
-    window.on_volume_stepped(stepped_handler(
+    // Keyboard steps apply like a slider drag's changed, but
+    // persist through the deferred save: a key repeat burst
+    // settles into one save instead of one per event.
+    let mut volume_stepped = stepped_handler(
         window,
         controller,
         notifier,
         volume_timer,
-        |value| Volume::new(to_percent(snap_volume(value))),
+        |value| Volume::new(to_percent(value)),
         Controller::defer_volume,
         Controller::commit_volume,
-    ));
-    window.on_pitch_stepped(stepped_handler(
+    );
+    window.global::<Actions>().on_step_volume({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |delta| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            window.set_adjusting(true);
+            let value = apply_volume(
+                &window,
+                &controller,
+                (window.get_volume() + delta).clamp(50.0, 150.0),
+            );
+            window.set_adjusting(false);
+            volume_stepped(value);
+        }
+    });
+    let mut pitch_stepped = stepped_handler(
         window,
         controller,
         notifier,
         pitch_timer,
-        |value| Pitch::new(to_percent(value.round())),
+        |value| Pitch::new(to_percent(value)),
         Controller::defer_pitch,
         Controller::commit_pitch,
-    ));
+    );
+    window.global::<Actions>().on_step_pitch({
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        move |delta| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            window.set_adjusting(true);
+            let value = apply_pitch(
+                &window,
+                &controller,
+                (window.get_pitch() + delta).clamp(50.0, 150.0),
+            );
+            window.set_adjusting(false);
+            pitch_stepped(value);
+        }
+    });
 }
 
 /// Keyboard steps defer their save in the controller; the
@@ -416,6 +463,15 @@ pub(crate) fn wire_search(
     notifier: &Rc<Notifier>,
     tick: &Rc<SyncTick>,
 ) {
+    window.global::<Actions>().on_find({
+        let weak = window.as_weak();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                window.set_search_focus_request(window.get_search_focus_request() + 1);
+            }
+        }
+    });
+
     let session: Rc<RefCell<Option<SearchSession>>> = Rc::new(RefCell::new(None));
     window.on_search_edited({
         let controller = controller.clone();
@@ -499,7 +555,7 @@ pub(crate) fn wire_openers(
     notifier: &Rc<Notifier>,
     tick: &Rc<SyncTick>,
 ) {
-    window.on_open_folder({
+    window.global::<Actions>().on_open_folder({
         let controller = controller.clone();
         let model = model.clone();
         let tick = tick.clone();
@@ -518,7 +574,7 @@ pub(crate) fn wire_openers(
         }
     });
 
-    window.on_add_files({
+    window.global::<Actions>().on_add_files({
         let controller = controller.clone();
         let model = model.clone();
         let tick = tick.clone();

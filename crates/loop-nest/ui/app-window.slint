@@ -89,11 +89,8 @@ export component AppWindow inherits Window {
 
     callback volume-changed(float);
     callback volume-released(float);
-    callback volume-stepped(float);
     callback pitch-changed(float);
     callback pitch-released(float);
-    callback pitch-stepped(float);
-    callback toggle-mute();
     callback reset-pitch();
 
     callback select-track(int);
@@ -104,38 +101,9 @@ export component AppWindow inherits Window {
     // search field: the key, the shift state, and the field's
     // selection as byte offsets.
     callback search-edit-key(string, bool, int, int);
-    callback toggle-playback();
     callback seek(float);
-    callback seek-relative(float);
-    callback open-folder();
-    callback add-files();
     callback dismiss-notice();
     callback notice-hover-changed(bool);
-
-    // Keyboard steps apply like a slider drag's changed, but
-    // persist through the stepped callbacks: a key repeat burst
-    // settles into one debounced save instead of one per event.
-    function step-volume(delta: float) {
-        let v = clamp(root.volume + delta, 50, 150);
-        root.adjusting = true;
-        root.volume = v;
-        root.volume-changed(v);
-        root.adjusting = false;
-        root.volume-stepped(v);
-    }
-
-    function step-pitch(delta: float) {
-        let v = clamp(root.pitch + delta, 50, 150);
-        root.adjusting = true;
-        root.pitch = v;
-        root.pitch-changed(v);
-        root.adjusting = false;
-        root.pitch-stepped(v);
-    }
-
-    function focus-search() {
-        root.search-focus-request += 1;
-    }
 
     // The selection to restore in the search field after a
     // Rust-side edit (a Cocoa key binding): the field applies
@@ -154,30 +122,6 @@ export component AppWindow inherits Window {
     key-scope := ShortcutKeys {
         has-track: root.has-track;
         suspend: root.search-field-focused;
-        find => {
-            root.focus-search();
-        }
-        seek-relative(d) => {
-            root.seek-relative(d);
-        }
-        step-volume(d) => {
-            root.step-volume(d);
-        }
-        step-pitch(d) => {
-            root.step-pitch(d);
-        }
-        toggle-playback => {
-            root.toggle-playback();
-        }
-        toggle-mute => {
-            root.toggle-mute();
-        }
-        open-folder => {
-            root.open-folder();
-        }
-        add-files => {
-            root.add-files();
-        }
 
         VerticalLayout {
             Toolbar {
@@ -193,8 +137,6 @@ export component AppWindow inherits Window {
                 search-selection-anchor: root.search-selection-anchor;
                 search-selection-cursor: root.search-selection-cursor;
                 search-selection-request: root.search-selection-request;
-                open-folder => { root.open-folder(); }
-                add-files => { root.add-files(); }
                 search-edited(q) => { root.search-edited(q); }
                 search-accepted => { root.search-accepted(); }
                 search-edit-key(k, shift, anchor, cursor) => { root.search-edit-key(k, shift, anchor, cursor); }
@@ -252,32 +194,11 @@ export component AppWindow inherits Window {
                     pitch-released(v) => {
                         root.pitch-released(v);
                     }
-                    toggle-mute => {
-                        root.toggle-mute();
-                    }
                     reset-pitch => {
                         root.reset-pitch();
                     }
-                    toggle-playback => {
-                        root.toggle-playback();
-                    }
                     seek(v) => {
                         root.seek(v);
-                    }
-                    seek-relative(d) => {
-                        root.seek-relative(d);
-                    }
-                    step-volume(d) => {
-                        root.step-volume(d);
-                    }
-                    step-pitch(d) => {
-                        root.step-pitch(d);
-                    }
-                    open-folder => {
-                        root.open-folder();
-                    }
-                    add-files => {
-                        root.add-files();
                     }
                 }
             }

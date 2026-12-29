@@ -1,4 +1,5 @@
 import { Palette } from "theme.slint";
+import { Actions } from "actions.slint";
 import { IconButton, SeekBar } from "widgets.slint";
 import { SliderPopup } from "slider-popup.slint";
 
@@ -31,15 +32,8 @@ export component PlayerPill inherits Rectangle {
     callback volume-released(float);
     callback pitch-changed(float);
     callback pitch-released(float);
-    callback toggle-mute();
     callback reset-pitch();
-    callback toggle-playback();
     callback seek(float);
-    callback seek-relative(float);
-    callback step-volume(float);
-    callback step-pitch(float);
-    callback open-folder();
-    callback add-files();
 
     height: 40px;
     background: Palette.background-deep;
@@ -66,7 +60,7 @@ export component PlayerPill inherits Rectangle {
             icon: root.playing ? (root.icon-line ? @image-url("icons/pause-line.svg") : @image-url("icons/pause-fill.svg")) : (root.icon-line ? @image-url("icons/play-line.svg") : @image-url("icons/play-fill.svg"));
             enabled: root.has-track;
             clicked => {
-                root.toggle-playback();
+                Actions.toggle-playback();
             }
         }
 
@@ -84,9 +78,6 @@ export component PlayerPill inherits Rectangle {
             enabled: root.has-track;
             released(v) => {
                 root.seek(v);
-            }
-            seek-relative(d) => {
-                root.seek-relative(d);
             }
         }
 
@@ -121,31 +112,10 @@ export component PlayerPill inherits Rectangle {
                     root.volume-released(v);
                 }
                 action-clicked => {
-                    root.toggle-mute();
-                }
-                seek-relative(d) => {
-                    root.seek-relative(d);
-                }
-                step-volume(d) => {
-                    root.step-volume(d);
-                }
-                step-pitch(d) => {
-                    root.step-pitch(d);
-                }
-                toggle-playback => {
-                    root.toggle-playback();
-                }
-                toggle-mute => {
-                    root.toggle-mute();
+                    Actions.toggle-mute();
                 }
                 plain-step(d) => {
-                    root.step-volume(d * 5);
-                }
-                open-folder => {
-                    root.open-folder();
-                }
-                add-files => {
-                    root.add-files();
+                    Actions.step-volume(d * 5);
                 }
             }
         }
@@ -182,29 +152,8 @@ export component PlayerPill inherits Rectangle {
                 action-clicked => {
                     root.reset-pitch();
                 }
-                seek-relative(d) => {
-                    root.seek-relative(d);
-                }
-                step-volume(d) => {
-                    root.step-volume(d);
-                }
-                step-pitch(d) => {
-                    root.step-pitch(d);
-                }
-                toggle-playback => {
-                    root.toggle-playback();
-                }
-                toggle-mute => {
-                    root.toggle-mute();
-                }
                 plain-step(d) => {
-                    root.step-pitch(d);
-                }
-                open-folder => {
-                    root.open-folder();
-                }
-                add-files => {
-                    root.add-files();
+                    Actions.step-pitch(d);
                 }
             }
         }

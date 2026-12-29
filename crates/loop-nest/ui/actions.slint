@@ -1,0 +1,15 @@
+// App-level commands, invoked from wherever they arise (the
+// shortcut keys in the main window and in the popups, the
+// toolbar openers, the transport button) and handled once in
+// Rust. Component-local events (slider changed/released and
+// the like) stay explicit callbacks on their components.
+export global Actions {
+    callback seek-relative(float);
+    callback step-volume(float);
+    callback step-pitch(float);
+    callback toggle-playback();
+    callback toggle-mute();
+    callback find();
+    callback open-folder();
+    callback add-files();
+}
