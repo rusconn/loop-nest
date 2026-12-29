@@ -69,15 +69,42 @@ impl StateStore {
     pub fn load(path: PathBuf) -> Self {
         let state = fs::read_to_string(&path)
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .map_or_else(State::default, |value| salvage(&value));
         Self { path, state }
     }
 
     pub fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(&self.state) {
-            let _ = fileio::write_atomic(&self.path, text.as_bytes());
-        }
+        fileio::save_json(&self.path, &self.state);
+    }
+}
+
+/// Read the fields out of the parsed JSON one by one, so a
+/// field of the wrong type costs only itself: a broken window
+/// geometry must not take the library with it. Library entries
+/// that are not strings are dropped individually.
+fn salvage(value: &serde_json::Value) -> State {
+    fn field<T: serde::de::DeserializeOwned + Default>(value: &serde_json::Value, name: &str) -> T {
+        value
+            .get(name)
+            .and_then(|field| serde_json::from_value(field.clone()).ok())
+            .unwrap_or_default()
+    }
+    let library = value
+        .get("library")
+        .and_then(serde_json::Value::as_array)
+        .map_or_default(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| entry.as_str().map(PathBuf::from))
+                .collect()
+        });
+    State {
+        library,
+        last_folder: field(value, "last_folder"),
+        fingerprints: field(value, "fingerprints"),
+        loudness: field(value, "loudness"),
+        window: field(value, "window"),
     }
 }
 
@@ -157,5 +184,23 @@ mod tests {
             !text.contains("last_folder"),
             "the legacy key is dropped on save"
         );
+    }
+
+    #[test]
+    fn a_broken_field_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        fs::write(
+            &path,
+            r#"{ "library": ["/music/a.ogg", 42, "/music/b.ogg"],
+                 "window": { "x": "left" } }"#,
+        )
+        .unwrap();
+        let store = StateStore::load(path);
+        assert_eq!(
+            store.state.library,
+            vec![PathBuf::from("/music/a.ogg"), PathBuf::from("/music/b.ogg")]
+        );
+        assert_eq!(store.state.window, None);
     }
 }

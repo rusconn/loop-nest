@@ -108,8 +108,14 @@ impl TracksStore {
             }
             _ => return Self::quarantine(path),
         };
+        // A version this build knows but no tracks object is
+        // not a file this build wrote: quarantine it rather
+        // than treating it as empty and overwriting it.
+        let Some(object) = value.get("tracks").and_then(serde_json::Value::as_object) else {
+            return Self::quarantine(path);
+        };
         let mut entries = BTreeMap::new();
-        if let Some(object) = value.get("tracks").and_then(serde_json::Value::as_object) {
+        {
             for (key, entry_value) in object {
                 if !is_fingerprint(key) {
                     continue;
@@ -279,6 +285,17 @@ mod tests {
         let bak = dir.path().join("tracks.json.bak");
         assert_eq!(fs::read_to_string(bak).unwrap(), "{ not json");
         assert!(!path.exists(), "the corrupt file was moved aside");
+    }
+
+    #[test]
+    fn tracks_of_the_wrong_shape_is_quarantined() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tracks.json");
+        fs::write(&path, r#"{"version": 2, "tracks": []}"#).unwrap();
+        let (store, notice) = TracksStore::load(path.clone());
+        assert!(store.is_empty());
+        assert!(matches!(notice, Some(Notice::TracksQuarantined { .. })));
+        assert!(!path.exists(), "the malformed file was moved aside");
     }
 
     #[test]

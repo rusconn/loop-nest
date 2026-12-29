@@ -1,7 +1,7 @@
 //! `cache.json`: regenerable caches, kept apart from state so
 //! deleting them only costs recomputation.
 
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,22 +25,19 @@ pub struct CacheStore {
 impl CacheStore {
     #[must_use]
     pub fn load(path: PathBuf) -> Self {
-        let cache = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let cache = fileio::load_json(&path);
         Self { path, cache }
     }
 
     pub fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(&self.cache) {
-            let _ = fileio::write_atomic(&self.path, text.as_bytes());
-        }
+        fileio::save_json(&self.path, &self.cache);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
