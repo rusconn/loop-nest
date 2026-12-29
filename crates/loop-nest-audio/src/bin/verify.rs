@@ -759,7 +759,7 @@ fn check_pause_step(ctx: &Ctx) -> bool {
     let (resume_boundary, _, _) =
         render_steps(&mut player, ctx.out_channels, 100, 2, &mut prev, false);
     let boundary = pause_boundary.max(resume_boundary);
-    let fade_step = 1000.0 / (ctx.sample_rate as f32 * 2.0);
+    let fade_step = 1000.0 / (ctx.sample_rate as f32 * 5.0);
     println!(
         "pause step: natural slope {natural:.4}, boundary max {boundary:.4}, silent while paused {silent}"
     );

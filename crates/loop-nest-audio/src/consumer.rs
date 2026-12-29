@@ -376,12 +376,14 @@ impl Consumer {
         (self.device_rate as usize * 10) / 1000
     }
 
-    /// Fade length in output frames (2 ms).
+    /// Fade length in output frames (5 ms, the usual
+    /// click-avoidance length; shorter left low notes
+    /// thumping at cuts).
     fn fade_len(&self) -> usize {
-        (self.device_rate as usize * 2) / 1000
+        (self.device_rate as usize * 5) / 1000
     }
 
-    /// Snapshot up to one fade length (2 ms) of the previous
+    /// Snapshot up to one fade length of the previous
     /// generation's pending output and arm the fade-out / fade-in
     /// pair for the switch `sync_generation` is making.
     fn arm_seek_fade(&mut self) {
