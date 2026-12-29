@@ -1,9 +1,10 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Timer, TimerMode};
 
 use loop_nest_app::Controller;
 use loop_nest_store::WindowGeometry;
@@ -17,6 +18,12 @@ pub(crate) fn wire_window_geometry(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
 ) -> PositionRestorer {
+    // Closing while playing would cut the queued audio
+    // mid-sample and click: pause first (the consumer fades
+    // out), give the device buffers time to drain,
+    // and only then quit. The window stays up for those
+    // tens of milliseconds, which reads as instant.
+    let close_timer = Rc::new(Timer::default());
     window.window().on_close_requested({
         let controller = controller.clone();
         let weak = window.as_weak();
@@ -25,6 +32,13 @@ pub(crate) fn wire_window_geometry(
                 controller
                     .borrow_mut()
                     .set_window_geometry(current_window_geometry(&window));
+            }
+            if controller.borrow().is_playing() {
+                controller.borrow_mut().pause();
+                close_timer.start(TimerMode::SingleShot, Duration::from_millis(60), || {
+                    let _ = slint::quit_event_loop();
+                });
+                return slint::CloseRequestResponse::KeepWindowShown;
             }
             slint::CloseRequestResponse::HideWindow
         }

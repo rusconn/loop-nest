@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Quitting while a track is playing no longer clicks: playback fades out before the window closes
 - The transport could briefly show paused for a track selected right after replacing the library, while a loudness measurement for the previous library was still running
 - A file whose audio packets all fail to decode could make playback spin instead of ending, and a read error midway could give a track an identity hashed from only part of the file
 - A malformed field in state.json no longer discards the whole file, and a tracks.json whose tracks are not an object is moved aside instead of being overwritten as empty
