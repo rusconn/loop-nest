@@ -102,55 +102,79 @@ impl Producer {
         } else {
             CHUNK_FRAMES
         };
-        let pos = self.feeder.frame_pos();
+        // A wrap that produces nothing (a file whose packets all
+        // fail to decode, say) must not retry forever: two wraps
+        // cover the region-end wrap followed by the EOF wrap,
+        // and a third attempt ends the stream instead.
+        let mut wraps = 0;
+        loop {
+            let pos = self.feeder.frame_pos();
 
-        // At (or past) the region end: wrap before producing more,
-        // unless this pass started past it (an outro pass).
-        if let Some((start, Some(end))) = self.region
-            && pos >= end
-            && !self.past_region_end
-        {
-            let _ = self.feeder.seek_to(start);
-            return self.next_chunk();
-        }
-        let limit = match self.region {
-            Some((_, Some(end))) if !self.past_region_end => want.min((end - pos) as usize),
-            _ => want,
-        };
-        let (start_frame, samples) = self.feeder.take(limit);
-        if samples.is_empty() {
-            // The feeder ran out: EOF (or a region end beyond EOF).
-            // Wrap to the region start — or to 0 for an outro pass
-            // and for a regionless stream (whole-file loop).
-            let target = if self.feeder.total_frames() == 0 {
-                None
-            } else {
-                Some(match self.region {
-                    Some((start, _)) if !self.past_region_end => start,
-                    _ => 0,
-                })
-            };
-            if let Some(target) = target {
-                self.past_region_end = false;
-                let _ = self.feeder.seek_to(target);
-                return self.next_chunk();
+            // At (or past) the region end: wrap before producing
+            // more, unless this pass started past it (an outro
+            // pass).
+            if let Some((start, Some(end))) = self.region
+                && pos >= end
+                && !self.past_region_end
+            {
+                wraps += 1;
+                if wraps > 2 {
+                    break;
+                }
+                let _ = self.feeder.seek_to(start);
+                continue;
             }
-            self.ended = true;
+            let limit = match self.region {
+                Some((_, Some(end))) if !self.past_region_end => want.min((end - pos) as usize),
+                _ => want,
+            };
+            let (start_frame, samples) = self.feeder.take(limit);
+            if samples.is_empty() {
+                // The feeder ran out: EOF (or a region end beyond
+                // EOF). Wrap to the region start — or to 0 for an
+                // outro pass and for a regionless stream
+                // (whole-file loop).
+                let target = if self.feeder.total_frames() == 0 {
+                    None
+                } else {
+                    Some(match self.region {
+                        Some((start, _)) if !self.past_region_end => start,
+                        _ => 0,
+                    })
+                };
+                if let Some(target) = target {
+                    wraps += 1;
+                    if wraps <= 2 {
+                        self.past_region_end = false;
+                        let _ = self.feeder.seek_to(target);
+                        continue;
+                    }
+                }
+                self.ended = true;
+                return Some(Chunk {
+                    generation: self.generation,
+                    start_frame,
+                    samples: Vec::new(),
+                    prime: Vec::new(),
+                    last: true,
+                });
+            }
+            self.small_next = false;
             return Some(Chunk {
                 generation: self.generation,
                 start_frame,
-                samples: Vec::new(),
-                prime: Vec::new(),
-                last: true,
+                samples: self.expand(samples),
+                prime: std::mem::take(&mut self.prime),
+                last: false,
             });
         }
-        self.small_next = false;
+        self.ended = true;
         Some(Chunk {
             generation: self.generation,
-            start_frame,
-            samples: self.expand(samples),
-            prime: std::mem::take(&mut self.prime),
-            last: false,
+            start_frame: self.feeder.frame_pos(),
+            samples: Vec::new(),
+            prime: Vec::new(),
+            last: true,
         })
     }
 

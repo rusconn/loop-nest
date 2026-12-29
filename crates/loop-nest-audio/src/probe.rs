@@ -233,7 +233,16 @@ fn fingerprint_demux(path: &Path, track_id: u32) -> Result<String> {
     let mut format = open_format(path)?;
     let mut hasher = Xxh64::new(0);
     let mut audio_packets = 0usize;
-    while let Ok(Some(packet)) = format.next_packet() {
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
+            // A clean end of stream is Ok(None); an error here
+            // (a truncated file, say) means the hash would cover
+            // only part of the file, which must not become the
+            // track's identity.
+            Err(e) => return Err(Error::Format(e.to_string())),
+        };
         if packet.track_id == track_id {
             hasher.update(&packet.data);
             audio_packets += 1;

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The transport could briefly show paused for a track selected right after replacing the library, while a loudness measurement for the previous library was still running
+- A file whose audio packets all fail to decode could make playback spin instead of ending, and a read error midway could give a track an identity hashed from only part of the file
 
 ## [0.17.0] - 2026-12-29
 
