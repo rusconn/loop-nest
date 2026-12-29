@@ -23,10 +23,6 @@ symphonia = { version = "0.6", default-features = false, features = [
 thiserror = "2"
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 
-# The spike harness's peak-RSS reading (getrusage).
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 # The position model is f64-based by design (frame positions are
 # far below 2^52 in practice) and sample counts are bounded by
 # file sizes, so the pedantic cast lints are noise in this crate.

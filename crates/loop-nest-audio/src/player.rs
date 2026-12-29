@@ -289,10 +289,6 @@ impl Engine {
         let _ = self.cmd_tx.send(Command::Seek(frames, generation));
     }
 
-    pub fn rate(&self) -> f64 {
-        self.shared.rate()
-    }
-
     /// Change the playback rate (varispeed). The consumer applies
     /// it at the output with the resampler's ramp, so the change
     /// is live: it lands within one output buffer, with no seek,
@@ -381,11 +377,11 @@ pub struct HeadlessPlayer {
 
 impl HeadlessPlayer {
     #[must_use]
-    pub fn new(feeder: Feeder, device_rate: u32, rate: f64) -> Self {
+    pub fn new(feeder: Feeder, device_rate: u32, rate: f64, resampling: Resampling) -> Self {
         let file_rate = feeder.sample_rate();
         let total_frames = feeder.total_frames();
         let channels = 2;
-        let shared = Arc::new(Shared::new(1.0, rate, Resampling::default()));
+        let shared = Arc::new(Shared::new(1.0, rate, resampling));
         shared.file_rate.store(file_rate, Ordering::Relaxed);
         shared.total_frames.store(total_frames, Ordering::Relaxed);
         shared.playing.store(true, Ordering::Relaxed);
@@ -396,7 +392,7 @@ impl HeadlessPlayer {
             device_rate,
             total_frames,
             1.0,
-            Resampling::default(),
+            resampling,
         );
         let player = Self {
             shared,
