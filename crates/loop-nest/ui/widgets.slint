@@ -298,8 +298,25 @@ export component ShortcutKeys inherits FocusScope {
     // not swallowed.
     in property <bool> plain-step-enabled: false;
     callback plain-step(float);
+    // Ctrl-[ dismisses, as Esc does: the popups enable it to
+    // close, matching the search field's leave keys (Cmd-[
+    // does neither).
+    in property <bool> dismiss-enabled: false;
+    callback dismiss();
 
     key-pressed(event) => {
+        // Not while suspended: that Ctrl-[ belongs to the
+        // search field's blur, and the popup closes on the
+        // next press, one layer at a time.
+        if root.dismiss-enabled
+            && !root.suspend
+            && event.text == "["
+            && (Actions.ctrl-is-meta ? event.modifiers.meta && !event.modifiers.control : event.modifiers.control && !event.modifiers.meta)
+            && !event.modifiers.shift
+            && !event.modifiers.alt {
+            root.dismiss();
+            return accept;
+        }
         // Cmd+F is handled before the gates: finding is useful
         // with nothing loaded yet, and harmless while suspended
         // (the field is already open then).

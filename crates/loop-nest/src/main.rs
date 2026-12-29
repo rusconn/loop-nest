@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use slint::{ModelRc, Timer, VecModel};
+use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use loop_nest_app::Controller;
 
@@ -37,6 +37,9 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let controller = Rc::new(RefCell::new(controller));
     let window = AppWindow::new()?;
+    window
+        .global::<Actions>()
+        .set_ctrl_is_meta(cfg!(target_os = "macos"));
     {
         let controller = controller.borrow();
         let font = controller.font_config();

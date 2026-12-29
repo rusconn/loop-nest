@@ -41,6 +41,14 @@ export component PlayerPill inherits Rectangle {
     border-color: Palette.border-subtle;
     border-radius: self.height / 2;
 
+    // Close either popup: the main window's Ctrl-[ reaches
+    // here when focus has left the popup (for example after
+    // Cmd+F moved it to the search field and back).
+    public function close-popups() {
+        vol-popup.close();
+        pitch-popup.close();
+    }
+
     function fmt-time(t: float) -> string {
         let total = max(round(t), 0);
         let minutes = floor(total / 60);

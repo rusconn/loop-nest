@@ -32,6 +32,10 @@ export component SliderPopup inherits PopupWindow {
     keys := ShortcutKeys {
         has-track: root.has-track;
         plain-step-enabled: true;
+        dismiss-enabled: true;
+        dismiss => {
+            root.close();
+        }
         plain-step(d) => {
             root.plain-step(d);
         }

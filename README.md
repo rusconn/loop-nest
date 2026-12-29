@@ -71,17 +71,17 @@ One way to organize a library: keep one folder per game under a common parent fo
 
 ### Keyboard shortcuts
 
-| Key                          | Action                        |
-| ---------------------------- | ----------------------------- |
-| `Cmd`/`Ctrl` + `O`           | Open folders                  |
-| `Cmd`/`Ctrl` + `Shift` + `O` | Add files                     |
-| `Space` or `p`               | Play / pause                  |
-| `←` / `→`                    | Seek back / forward 5 seconds |
-| `Cmd`/`Ctrl` + `↑` / `↓`     | Volume ±5                     |
-| `Shift` + `↑` / `↓`          | Pitch ±1%                     |
-| `m`                          | Mute                          |
-| `Cmd`/`Ctrl` + `F`           | Search the library            |
-| `Esc` or `Ctrl` + `[`        | Leave the search field        |
+| Key                          | Action                                 |
+| ---------------------------- | -------------------------------------- |
+| `Cmd`/`Ctrl` + `O`           | Open folders                           |
+| `Cmd`/`Ctrl` + `Shift` + `O` | Add files                              |
+| `Space` or `p`               | Play / pause                           |
+| `←` / `→`                    | Seek back / forward 5 seconds          |
+| `Cmd`/`Ctrl` + `↑` / `↓`     | Volume ±5                              |
+| `Shift` + `↑` / `↓`          | Pitch ±1%                              |
+| `m`                          | Mute                                   |
+| `Cmd`/`Ctrl` + `F`           | Search the library                     |
+| `Esc` or `Ctrl` + `[`        | Leave the search field / close a popup |
 
 ## Settings files
 

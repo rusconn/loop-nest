@@ -122,6 +122,10 @@ export component AppWindow inherits Window {
     key-scope := ShortcutKeys {
         has-track: root.has-track;
         suspend: root.search-field-focused;
+        dismiss-enabled: true;
+        dismiss => {
+            player.close-popups();
+        }
 
         VerticalLayout {
             Toolbar {

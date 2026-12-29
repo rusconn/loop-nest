@@ -622,13 +622,18 @@ pub(crate) fn wire_openers(
 /// focused text field accepts the key before it can bubble
 /// to a key scope; below Slint the physical Control key also
 /// reports as itself, not as Slint's `meta`).
+/// Returns true when the event was consumed here and must
+/// not reach Slint: the Ctrl-[ that blurs the search field
+/// would otherwise continue to the key scope, whose own
+/// Ctrl-[ closes an open popup on the same press instead of
+/// one layer at a time.
 fn handle_search_event(
     window: &slint::Window,
     weak: &slint::Weak<AppWindow>,
     event: &slint::winit_030::winit::event::WindowEvent,
     modifiers: &Cell<slint::winit_030::winit::keyboard::ModifiersState>,
     cursor: &Cell<(f64, f64)>,
-) {
+) -> bool {
     use slint::winit_030::winit::{
         event::{ElementState, KeyEvent, MouseButton, WindowEvent},
         keyboard::Key,
@@ -667,10 +672,12 @@ fn handle_search_event(
                 && window.get_search_field_focused()
             {
                 window.set_search_blur_request(window.get_search_blur_request() + 1);
+                return true;
             }
         }
         _ => {}
     }
+    false
 }
 
 /// Blur the search field when a click lands outside its pill.
@@ -737,7 +744,9 @@ pub(crate) fn wire_drop(
                 });
                 platform::dress_window(window);
             }
-            handle_search_event(window, &weak, event, &modifiers, &cursor);
+            if handle_search_event(window, &weak, event, &modifiers, &cursor) {
+                return EventResult::PreventDefault;
+            }
             match event {
                 WindowEvent::HoveredFile(_) => {
                     if let Some(window) = weak.upgrade() {

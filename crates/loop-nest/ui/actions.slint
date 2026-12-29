@@ -4,6 +4,11 @@
 // Rust. Component-local events (slider changed/released and
 // the like) stay explicit callbacks on their components.
 export global Actions {
+    // Slint reports the physical Control key as `meta` on
+    // macOS (where `control` is Command) and as `control`
+    // elsewhere; Rust sets this so Ctrl-[ can be told apart
+    // from Cmd-[.
+    in-out property <bool> ctrl-is-meta: false;
     callback seek-relative(float);
     callback step-volume(float);
     callback step-pitch(float);
