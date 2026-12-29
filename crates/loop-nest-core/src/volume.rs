@@ -1,5 +1,6 @@
-/// Playback volume in percent: `50..=150`, default 100. The
-/// range matches pitch; silence is the mute's job.
+/// Playback volume in percent: `50..=150` in steps of 5,
+/// default 100. The range matches pitch; silence is the
+/// mute's job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume(u8);
 
@@ -9,14 +10,13 @@ impl Volume {
     const DEFAULT: Self = Self(100);
 
     /// Creates a value from a raw number (as read from storage),
-    /// clamped into range.
+    /// snapped to the nearest step of 5 and clamped into range.
     #[must_use]
     pub fn new(value: u64) -> Self {
-        Self(
-            u8::try_from(value)
-                .unwrap_or(u8::MAX)
-                .clamp(Self::MIN, Self::MAX),
-        )
+        let clamped = u8::try_from(value)
+            .unwrap_or(u8::MAX)
+            .clamp(Self::MIN, Self::MAX);
+        Self((clamped + 2) / 5 * 5)
     }
 
     #[must_use]
@@ -47,6 +47,8 @@ mod tests {
 
     #[test]
     fn clamps_into_range() {
+        assert_eq!(Volume::new(97).get(), 95);
+        assert_eq!(Volume::new(98).get(), 100);
         assert_eq!(Volume::new(40).get(), 50);
         assert_eq!(Volume::new(250).get(), 150);
         assert_eq!(Volume::default().get(), 100);
