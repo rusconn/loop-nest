@@ -460,12 +460,12 @@ impl Controller {
     /// `Playback::playback_state`.
     #[must_use]
     pub fn playback_state(&self) -> Option<PlaybackState> {
-        self.playback.playback_state()
+        self.playback.playback_state(self.current_id())
     }
 
     #[must_use]
     pub fn is_playing(&self) -> bool {
-        self.playback.is_playing()
+        self.playback.is_playing(self.current_id())
     }
 }
 

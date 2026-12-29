@@ -398,14 +398,18 @@ impl Playback {
     /// the transport display does not flicker through a stopped
     /// state for the few hundred milliseconds measurement
     /// takes.
-    pub(crate) fn playback_state(&self) -> Option<PlaybackState> {
+    pub(crate) fn playback_state(&self, current_id: Option<&str>) -> Option<PlaybackState> {
         if self.loaded {
             return self.engine.as_ref().map(Engine::state);
         }
         let current = self.current?;
+        // As in `pending_for_current`, the index alone is not
+        // enough after a library replacement.
         self.pending_measurements
             .iter()
-            .find(|pending| pending.index == current)
+            .find(|pending| {
+                pending.index == current && Some(pending.track.id.as_str()) == current_id
+            })
             .map(|pending| {
                 if pending.start_when_done {
                     PlaybackState::Playing
@@ -415,7 +419,56 @@ impl Playback {
             })
     }
 
-    pub(crate) fn is_playing(&self) -> bool {
-        self.playback_state() == Some(PlaybackState::Playing)
+    pub(crate) fn is_playing(&self, current_id: Option<&str>) -> bool {
+        self.playback_state(current_id) == Some(PlaybackState::Playing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use loop_nest_core::TrackMetadata;
+
+    use super::*;
+
+    fn pending(id: &str, start_when_done: bool) -> PendingMeasurement {
+        let (_sender, receiver) = channel();
+        PendingMeasurement {
+            track: Track {
+                id: id.to_owned(),
+                path: PathBuf::new(),
+                metadata: TrackMetadata {
+                    title: None,
+                    artist: None,
+                    album: None,
+                },
+                samples: 0,
+                sample_rate: 0,
+                channels: 0,
+                loop_region: None,
+            },
+            index: 0,
+            start_when_done,
+            receiver,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[test]
+    fn playback_state_ignores_a_pending_measurement_for_another_track() {
+        // After a library replacement, the same index can hold a
+        // different track; a measurement left over from the old
+        // library must not decide the presented state.
+        let mut playback = Playback::new();
+        playback.current = Some(0);
+        playback
+            .pending_measurements
+            .push(pending("old-track", false));
+        assert_eq!(playback.playback_state(Some("new-track")), None);
+        assert_eq!(
+            playback.playback_state(Some("old-track")),
+            Some(PlaybackState::Paused)
+        );
     }
 }
