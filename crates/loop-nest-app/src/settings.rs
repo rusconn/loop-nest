@@ -32,39 +32,132 @@ impl SaveTarget {
     }
 }
 
-/// Deferred settings saves, at most one per kind. A deferred
-/// value is already in effect (see `apply_pending`); committing
-/// writes it to the tracks store.
+/// One deferred save slot: at most one pending value, already
+/// in effect through `apply_pending`; committing writes it to
+/// the tracks store.
+struct Deferred<T> {
+    pending: Option<(SaveTarget, T)>,
+}
+
+impl<T> Default for Deferred<T> {
+    fn default() -> Self {
+        Self { pending: None }
+    }
+}
+
+impl<T: Copy> Deferred<T> {
+    /// Overlay the deferred value for the track `id` onto its
+    /// stored settings: it is in effect before it lands.
+    fn apply_pending(
+        &self,
+        settings: &mut TrackSettings,
+        id: &str,
+        set: fn(&mut TrackSettings, T),
+    ) {
+        if let Some((target, value)) = &self.pending
+            && target.id == id
+        {
+            set(settings, *value);
+        }
+    }
+
+    /// Drop the deferred save without writing it (an immediate
+    /// save supersedes it).
+    fn discard(&mut self) {
+        self.pending = None;
+    }
+
+    /// Defer a save (a keyboard step): the value is in effect
+    /// through `apply_pending` right away, and `commit` writes
+    /// it out once the burst settles. A save still pending for
+    /// another track is written out first, so replacing it
+    /// loses nothing.
+    fn defer(
+        &mut self,
+        tracks: &mut TracksStore,
+        target: SaveTarget,
+        value: T,
+        set: fn(&mut TrackSettings, T),
+    ) -> Option<Notice> {
+        let target_id = target.id().to_owned();
+        let replaced = self.pending.replace((target, value));
+        if let Some((old_target, old_value)) = replaced
+            && old_target.id() != target_id
+        {
+            return set_for(tracks, &old_target, old_value, set);
+        }
+        None
+    }
+
+    /// Write out the deferred save, if one is pending.
+    fn commit(
+        &mut self,
+        tracks: &mut TracksStore,
+        set: fn(&mut TrackSettings, T),
+    ) -> Option<Notice> {
+        let (target, value) = self.pending.take()?;
+        set_for(tracks, &target, value, set)
+    }
+}
+
+/// Write `settings` as the target track's entry.
+fn persist(
+    tracks: &mut TracksStore,
+    target: &SaveTarget,
+    settings: TrackSettings,
+) -> Option<Notice> {
+    tracks.set(
+        target.id.clone(),
+        TrackEntry {
+            settings,
+            name: target.name.clone(),
+            title: target.title.clone(),
+        },
+    );
+    tracks.save()
+}
+
+/// Set one setting of the target track's entry. The stored
+/// entry is re-read first, so a save of the other setting that
+/// landed in the meantime is not rolled back.
+fn set_for<T>(
+    tracks: &mut TracksStore,
+    target: &SaveTarget,
+    value: T,
+    set: fn(&mut TrackSettings, T),
+) -> Option<Notice> {
+    let mut settings = tracks.get(&target.id).unwrap_or_default();
+    set(&mut settings, value);
+    persist(tracks, target, settings)
+}
+
+fn set_volume(settings: &mut TrackSettings, volume: Volume) {
+    settings.volume = volume;
+}
+
+fn set_pitch(settings: &mut TrackSettings, pitch: Pitch) {
+    settings.pitch = pitch;
+}
+
+/// Deferred settings saves, one slot per kind.
 #[derive(Default)]
 pub(crate) struct SettingsEditor {
-    pending_volume: Option<(SaveTarget, Volume)>,
-    pending_pitch: Option<(SaveTarget, Pitch)>,
+    volume: Deferred<Volume>,
+    pitch: Deferred<Pitch>,
 }
 
 impl SettingsEditor {
-    /// Overlay deferred values for the track `id` onto its
-    /// stored settings: they are in effect before they land.
     pub(crate) fn apply_pending(&self, settings: &mut TrackSettings, id: &str) {
-        if let Some((target, volume)) = &self.pending_volume
-            && target.id == id
-        {
-            settings.volume = *volume;
-        }
-        if let Some((target, pitch)) = &self.pending_pitch
-            && target.id == id
-        {
-            settings.pitch = *pitch;
-        }
+        self.volume.apply_pending(settings, id, set_volume);
+        self.pitch.apply_pending(settings, id, set_pitch);
     }
 
-    /// Drop a deferred volume save without writing it (an
-    /// immediate save supersedes it).
     pub(crate) fn discard_volume(&mut self) {
-        self.pending_volume = None;
+        self.volume.discard();
     }
 
     pub(crate) fn discard_pitch(&mut self) {
-        self.pending_pitch = None;
+        self.pitch.discard();
     }
 
     /// Write `settings` as the target track's entry.
@@ -73,91 +166,49 @@ impl SettingsEditor {
         target: &SaveTarget,
         settings: TrackSettings,
     ) -> Option<Notice> {
-        tracks.set(
-            target.id.clone(),
-            TrackEntry {
-                settings,
-                name: target.name.clone(),
-                title: target.title.clone(),
-            },
-        );
-        tracks.save()
+        persist(tracks, target, settings)
     }
 
-    /// Set the volume of the target track's entry. The stored
-    /// entry is re-read first, so a save of the pitch that
-    /// landed in the meantime is not rolled back.
     pub(crate) fn set_volume_for(
         tracks: &mut TracksStore,
         target: &SaveTarget,
         volume: Volume,
     ) -> Option<Notice> {
-        let mut settings = tracks.get(&target.id).unwrap_or_default();
-        settings.volume = volume;
-        Self::persist(tracks, target, settings)
+        set_for(tracks, target, volume, set_volume)
     }
 
-    /// Set the pitch of the target track's entry, as
-    /// `set_volume_for` does for the volume.
     pub(crate) fn set_pitch_for(
         tracks: &mut TracksStore,
         target: &SaveTarget,
         pitch: Pitch,
     ) -> Option<Notice> {
-        let mut settings = tracks.get(&target.id).unwrap_or_default();
-        settings.pitch = pitch;
-        Self::persist(tracks, target, settings)
+        set_for(tracks, target, pitch, set_pitch)
     }
 
-    /// Defer a volume save (a keyboard step): the value is in
-    /// effect through `apply_pending` right away, and
-    /// `commit_volume` writes it out once the burst settles. A
-    /// save still pending for another track is written out
-    /// first, so replacing it loses nothing.
     pub(crate) fn defer_volume(
         &mut self,
         tracks: &mut TracksStore,
         target: SaveTarget,
         volume: Volume,
     ) -> Option<Notice> {
-        let target_id = target.id().to_owned();
-        let replaced = self.pending_volume.replace((target, volume));
-        if let Some((old_target, old_volume)) = replaced
-            && old_target.id() != target_id
-        {
-            return Self::set_volume_for(tracks, &old_target, old_volume);
-        }
-        None
+        self.volume.defer(tracks, target, volume, set_volume)
     }
 
-    /// Defer a pitch save, as `defer_volume` does for the
-    /// volume.
     pub(crate) fn defer_pitch(
         &mut self,
         tracks: &mut TracksStore,
         target: SaveTarget,
         pitch: Pitch,
     ) -> Option<Notice> {
-        let target_id = target.id().to_owned();
-        let replaced = self.pending_pitch.replace((target, pitch));
-        if let Some((old_target, old_pitch)) = replaced
-            && old_target.id() != target_id
-        {
-            return Self::set_pitch_for(tracks, &old_target, old_pitch);
-        }
-        None
+        self.pitch.defer(tracks, target, pitch, set_pitch)
     }
 
-    /// Write out a deferred volume save, if one is pending.
     pub(crate) fn commit_volume(&mut self, tracks: &mut TracksStore) -> Option<Notice> {
-        let (target, volume) = self.pending_volume.take()?;
-        Self::set_volume_for(tracks, &target, volume)
+        self.volume.commit(tracks, set_volume)
     }
 
-    /// Write out a deferred pitch save, if one is pending.
     pub(crate) fn commit_pitch(&mut self, tracks: &mut TracksStore) -> Option<Notice> {
-        let (target, pitch) = self.pending_pitch.take()?;
-        Self::set_pitch_for(tracks, &target, pitch)
+        self.pitch.commit(tracks, set_pitch)
     }
 
     /// Write out any deferred saves (the app is exiting, so a

@@ -10,8 +10,9 @@ use std::{
 
 use slint::{ComponentHandle, Timer, TimerMode, VecModel};
 
-use loop_nest_app::Controller;
+use loop_nest_app::{Controller, SaveTarget};
 use loop_nest_core::{Pitch, Volume};
+use loop_nest_store::Notice;
 
 use crate::{
     AppWindow, TrackRow, geometry,
@@ -169,8 +170,6 @@ pub(crate) fn wire_settings(
         }
     });
 
-    wire_volume_stepped(window, controller, notifier, &volume_timer);
-
     window.on_pitch_changed({
         let controller = controller.clone();
         let weak = window.as_weak();
@@ -209,7 +208,7 @@ pub(crate) fn wire_settings(
         }
     });
 
-    wire_pitch_stepped(window, controller, notifier, &pitch_timer);
+    wire_stepped(window, controller, notifier, &volume_timer, &pitch_timer);
 
     window.on_toggle_mute({
         let controller = controller.clone();
@@ -240,89 +239,77 @@ pub(crate) fn wire_settings(
     });
 }
 
-/// Keyboard steps defer their save in the controller; this
-/// restarts the settle timer that commits it, so a repeat
-/// burst lands as one save of the final value.
-fn wire_volume_stepped(
+fn wire_stepped(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
-    timer: &Rc<Timer>,
+    volume_timer: &Rc<Timer>,
+    pitch_timer: &Rc<Timer>,
 ) {
-    window.on_volume_stepped({
-        let controller = controller.clone();
-        let notifier = notifier.clone();
-        let timer = timer.clone();
-        let weak = window.as_weak();
-        move |value| {
-            let Some(target) = controller.borrow().save_target() else {
-                return;
-            };
-            let volume = Volume::new(to_percent(snap_volume(value)));
-            let notice = controller.borrow_mut().defer_volume(target, volume);
-            if let Some(notice) = notice
-                && let Some(window) = weak.upgrade()
-            {
-                notifier.show(&window, &notice.to_string());
-            }
-            let controller = controller.clone();
-            let notifier = notifier.clone();
-            let weak = weak.clone();
-            timer.start(
-                TimerMode::SingleShot,
-                Duration::from_millis(300),
-                move || {
-                    let notice = controller.borrow_mut().commit_volume();
-                    if let Some(notice) = notice
-                        && let Some(window) = weak.upgrade()
-                    {
-                        notifier.show(&window, &notice.to_string());
-                    }
-                },
-            );
-        }
-    });
+    window.on_volume_stepped(stepped_handler(
+        window,
+        controller,
+        notifier,
+        volume_timer,
+        |value| Volume::new(to_percent(snap_volume(value))),
+        Controller::defer_volume,
+        Controller::commit_volume,
+    ));
+    window.on_pitch_stepped(stepped_handler(
+        window,
+        controller,
+        notifier,
+        pitch_timer,
+        |value| Pitch::new(to_percent(value.round())),
+        Controller::defer_pitch,
+        Controller::commit_pitch,
+    ));
 }
 
-fn wire_pitch_stepped(
+/// Keyboard steps defer their save in the controller; the
+/// handler restarts the settle timer that commits it, so a
+/// repeat burst lands as one save of the final value. Volume
+/// and pitch differ only in how the stepped value converts
+/// and which controller methods defer and commit it.
+fn stepped_handler<T: Copy + 'static>(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
     timer: &Rc<Timer>,
-) {
-    window.on_pitch_stepped({
+    convert: fn(f32) -> T,
+    defer: fn(&mut Controller, SaveTarget, T) -> Option<Notice>,
+    commit: fn(&mut Controller) -> Option<Notice>,
+) -> impl FnMut(f32) + 'static {
+    let controller = controller.clone();
+    let notifier = notifier.clone();
+    let timer = timer.clone();
+    let weak = window.as_weak();
+    move |value| {
+        let Some(target) = controller.borrow().save_target() else {
+            return;
+        };
+        let notice = defer(&mut controller.borrow_mut(), target, convert(value));
+        if let Some(notice) = notice
+            && let Some(window) = weak.upgrade()
+        {
+            notifier.show(&window, &notice.to_string());
+        }
         let controller = controller.clone();
         let notifier = notifier.clone();
-        let timer = timer.clone();
-        let weak = window.as_weak();
-        move |value| {
-            let Some(target) = controller.borrow().save_target() else {
-                return;
-            };
-            let pitch = Pitch::new(to_percent(value.round()));
-            let notice = controller.borrow_mut().defer_pitch(target, pitch);
-            if let Some(notice) = notice
-                && let Some(window) = weak.upgrade()
-            {
-                notifier.show(&window, &notice.to_string());
-            }
-            let controller = controller.clone();
-            let notifier = notifier.clone();
-            let weak = weak.clone();
-            timer.start(
-                TimerMode::SingleShot,
-                Duration::from_millis(300),
-                move || {
-                    let notice = controller.borrow_mut().commit_pitch();
-                    if let Some(notice) = notice
-                        && let Some(window) = weak.upgrade()
-                    {
-                        notifier.show(&window, &notice.to_string());
-                    }
-                },
-            );
-        }
-    });
+        let weak = weak.clone();
+        timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(300),
+            move || {
+                let notice = commit(&mut controller.borrow_mut());
+                if let Some(notice) = notice
+                    && let Some(window) = weak.upgrade()
+                {
+                    notifier.show(&window, &notice.to_string());
+                }
+            },
+        );
+    }
 }
 
 /// What a search session remembers from before the filter
