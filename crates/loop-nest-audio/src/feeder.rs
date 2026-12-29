@@ -39,6 +39,7 @@ use crate::{
     Error, Result,
     demux::DemuxFeeder,
     ogg::{PacketCursor, PageInfo, scan_pages},
+    pending::{PendingBuffer, prime_tail},
 };
 
 pub struct OggFeeder {
@@ -59,8 +60,7 @@ pub struct OggFeeder {
     /// Invariant: the granule position of the first pending frame is
     /// `raw_pos - base_offset - pending_frames`.
     raw_pos: i64,
-    pending: Vec<f32>,
-    pending_pos: usize,
+    pending: PendingBuffer,
     /// Page whose granule will anchor the position once fully fed.
     snap_page: Option<usize>,
     decode_done: bool,
@@ -102,8 +102,7 @@ impl OggFeeder {
             base_offset: 0,
             first_audio_page: 0,
             raw_pos: 0,
-            pending: Vec::new(),
-            pending_pos: 0,
+            pending: PendingBuffer::new(params.channels.as_ref().map_or(2, Channels::count)),
             snap_page: None,
             decode_done: false,
         };
@@ -183,7 +182,7 @@ impl OggFeeder {
     }
 
     fn pending_frames(&self) -> usize {
-        (self.pending.len() - self.pending_pos) / self.channels.max(1)
+        self.pending.frames()
     }
 
     /// Granule position of the first pending frame (or of the next
@@ -216,15 +215,14 @@ impl OggFeeder {
         if frames == 0 {
             return Ok(0);
         }
-        self.pending.extend(buf.iter_interleaved());
+        self.pending.samples_mut().extend(buf.iter_interleaved());
         self.raw_pos += frames as i64;
         // Clamp the tail: the last packet overproduces past the
         // final granule. Excess frames never enter the accounting.
         let end = self.raw_pos - self.base_offset;
         if end > self.total_frames as i64 {
             let excess = (end - self.total_frames as i64) as usize;
-            let keep_samples = self.pending.len() - excess * self.channels;
-            self.pending.truncate(keep_samples);
+            self.pending.truncate_tail(excess);
             self.raw_pos -= excess as i64;
         }
         Ok(frames)
@@ -246,12 +244,7 @@ impl OggFeeder {
     /// Decode packets until `pending` holds at least `want` frames
     /// or the stream is exhausted.
     fn fill(&mut self, want: usize) {
-        // Compact the consumed prefix so the buffer's capacity
-        // tracks the remainder (< one packet), not the history.
-        if self.pending_pos > 0 {
-            self.pending.drain(..self.pending_pos);
-            self.pending_pos = 0;
-        }
+        self.pending.compact();
         while self.pending_frames() < want && !self.decode_done {
             let Ok(Some(packet)) = self.cursor.next_packet(&self.file, &self.pages) else {
                 self.decode_done = true;
@@ -297,7 +290,6 @@ impl OggFeeder {
         self.decoder.reset();
         self.cursor.set_page(start_page, &self.pages);
         self.pending.clear();
-        self.pending_pos = 0;
         self.decode_done = false;
         self.raw_pos = if start_page == 0 {
             0
@@ -316,20 +308,9 @@ impl OggFeeder {
                 break;
             }
             let drop = ((target - self.frame_pos()) as usize).min(avail);
-            discarded.extend_from_slice(
-                &self.pending[self.pending_pos..self.pending_pos + drop * self.channels],
-            );
-            self.pending_pos += drop * self.channels;
-            if self.pending_pos >= self.pending.len() {
-                self.pending.clear();
-                self.pending_pos = 0;
-            }
+            self.pending.drop_into(drop, &mut discarded);
         }
-        let cap = 8192 * self.channels;
-        if discarded.len() > cap {
-            discarded.drain(..discarded.len() - cap);
-        }
-        discarded
+        prime_tail(discarded, self.channels)
     }
 
     /// Take up to `max` frames from the feed. Returns the granule
@@ -337,18 +318,7 @@ impl OggFeeder {
     pub fn take(&mut self, max: usize) -> (u64, Vec<f32>) {
         self.fill(max);
         let start = self.frame_pos();
-        let n = max.min(self.pending_frames());
-        let samples: Vec<f32> =
-            self.pending[self.pending_pos..self.pending_pos + n * self.channels].to_vec();
-        self.pending_pos += n * self.channels;
-        if self.pending_pos >= self.pending.len() {
-            self.pending.clear();
-            self.pending_pos = 0;
-        } else if self.pending_pos > 1 << 20 {
-            self.pending.drain(..self.pending_pos);
-            self.pending_pos = 0;
-        }
-        (start, samples)
+        (start, self.pending.take(max))
     }
 
     #[must_use]

@@ -6,6 +6,7 @@ mod error;
 mod feeder;
 mod loudness;
 mod ogg;
+mod pending;
 mod player;
 mod probe;
 mod producer;

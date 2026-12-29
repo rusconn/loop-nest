@@ -25,6 +25,7 @@ use symphonia::core::{
 
 use crate::{
     Error, Result,
+    pending::{PendingBuffer, prime_tail},
     probe::{isomp4_start_and_total, open_format},
 };
 
@@ -53,8 +54,7 @@ pub struct DemuxFeeder {
     /// the first packet after a seek anchors it.
     raw_pos: i64,
     anchored: bool,
-    pending: Vec<f32>,
-    pending_pos: usize,
+    pending: PendingBuffer,
     decode_done: bool,
     /// The reader was driven to the end of the stream. Some
     /// readers (isomp4) cannot read again after that even after a
@@ -107,8 +107,7 @@ impl DemuxFeeder {
             start_offset,
             raw_pos: 0,
             anchored: false,
-            pending: Vec::new(),
-            pending_pos: 0,
+            pending: PendingBuffer::new(params.channels.as_ref().map_or(2, Channels::count)),
             decode_done: false,
             exhausted: false,
         };
@@ -150,7 +149,7 @@ impl DemuxFeeder {
     }
 
     fn pending_frames(&self) -> usize {
-        (self.pending.len() - self.pending_pos) / self.channels.max(1)
+        self.pending.frames()
     }
 
     /// Stream position of the first pending frame (or of the next
@@ -182,16 +181,16 @@ impl DemuxFeeder {
             return Ok(0);
         }
         match &decoded {
-            GenericAudioBufferRef::F32(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::F64(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::S8(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::S16(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::S24(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::S32(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::U8(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::U16(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::U24(buf) => extend_as_f32(&mut self.pending, buf),
-            GenericAudioBufferRef::U32(buf) => extend_as_f32(&mut self.pending, buf),
+            GenericAudioBufferRef::F32(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::F64(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::S8(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::S16(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::S24(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::S32(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::U8(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::U16(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::U24(buf) => extend_as_f32(self.pending.samples_mut(), buf),
+            GenericAudioBufferRef::U32(buf) => extend_as_f32(self.pending.samples_mut(), buf),
         }
         self.raw_pos += frames as i64;
         // Clamp the tail: the last packet overproduces past the
@@ -199,8 +198,7 @@ impl DemuxFeeder {
         let end = self.raw_pos - self.start_offset as i64;
         if end > self.total_frames as i64 {
             let excess = (end - self.total_frames as i64) as usize;
-            let keep_samples = self.pending.len() - excess * self.channels;
-            self.pending.truncate(keep_samples);
+            self.pending.truncate_tail(excess);
             self.raw_pos -= excess as i64;
         }
         Ok(frames)
@@ -209,10 +207,7 @@ impl DemuxFeeder {
     /// Decode packets until `pending` holds at least `want` frames
     /// or the stream is exhausted.
     fn fill(&mut self, want: usize) {
-        if self.pending_pos > 0 {
-            self.pending.drain(..self.pending_pos);
-            self.pending_pos = 0;
-        }
+        self.pending.compact();
         while self.pending_frames() < want && !self.decode_done {
             // Every frame is already decoded: stop without reading
             // past the last packet, which some readers do not
@@ -274,7 +269,6 @@ impl DemuxFeeder {
             Err(_) => self.decoder.reset(),
         }
         self.pending.clear();
-        self.pending_pos = 0;
         self.decode_done = false;
         self.anchored = false;
         self.raw_pos = 0;
@@ -291,20 +285,9 @@ impl DemuxFeeder {
                 break;
             }
             let drop = (behind as usize).min(avail);
-            discarded.extend_from_slice(
-                &self.pending[self.pending_pos..self.pending_pos + drop * self.channels],
-            );
-            self.pending_pos += drop * self.channels;
-            if self.pending_pos >= self.pending.len() {
-                self.pending.clear();
-                self.pending_pos = 0;
-            }
+            self.pending.drop_into(drop, &mut discarded);
         }
-        let cap = 8192 * self.channels;
-        if discarded.len() > cap {
-            discarded.drain(..discarded.len() - cap);
-        }
-        discarded
+        prime_tail(discarded, self.channels)
     }
 
     /// Take up to `max` frames from the feed. Returns the stream
@@ -312,18 +295,7 @@ impl DemuxFeeder {
     pub fn take(&mut self, max: usize) -> (u64, Vec<f32>) {
         self.fill(max);
         let start = self.frame_pos();
-        let n = max.min(self.pending_frames());
-        let samples: Vec<f32> =
-            self.pending[self.pending_pos..self.pending_pos + n * self.channels].to_vec();
-        self.pending_pos += n * self.channels;
-        if self.pending_pos >= self.pending.len() {
-            self.pending.clear();
-            self.pending_pos = 0;
-        } else if self.pending_pos > 1 << 20 {
-            self.pending.drain(..self.pending_pos);
-            self.pending_pos = 0;
-        }
-        (start, samples)
+        (start, self.pending.take(max))
     }
 
     #[must_use]
