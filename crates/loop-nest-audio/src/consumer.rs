@@ -288,27 +288,6 @@ impl Consumer {
         }
     }
 
-    /// Build and prime the pipeline for the current generation
-    /// before the stream starts, so the first callback only has to
-    /// emit. Building the resampler inside the callback can
-    /// overrun its deadline.
-    pub(crate) fn prewarm(&mut self) {
-        self.sync_generation();
-        if self.current.is_none() {
-            self.pop_next();
-        }
-        for _ in 0..64 {
-            let ready = if self.resampler.is_some() {
-                self.segment_frames() >= 512
-            } else {
-                self.current.is_some()
-            };
-            if ready || !self.produce_step() {
-                break;
-            }
-        }
-    }
-
     pub(crate) fn render(&mut self, out: &mut [f32]) {
         let mut written = 0usize;
         let playing = self.shared.playing.load(Ordering::Relaxed);

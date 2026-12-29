@@ -445,7 +445,6 @@ mod tests {
                 },
                 samples: 0,
                 sample_rate: 0,
-                channels: 0,
                 loop_region: None,
             },
             index: 0,

@@ -32,7 +32,6 @@ pub(crate) struct Media {
     events: mpsc::Receiver<MediaControlEvent>,
     metadata_track: RefCell<Option<String>>,
     playback: RefCell<Option<PlaybackAnchor>>,
-    artwork: platform_media::Artwork,
     /// Wakes the sync tick after an event, so its schedule
     /// follows the new state (a measurement to poll, the
     /// half-second grid) instead of the idle cadence. Set
@@ -65,7 +64,6 @@ impl Media {
             events,
             metadata_track: RefCell::new(None),
             playback: RefCell::new(None),
-            artwork: platform_media::Artwork::new(),
             wake: RefCell::new(None),
         })
     }
@@ -171,12 +169,7 @@ impl Media {
     /// platform (see `platform::media`).
     fn set_os_metadata(&self, track: &Track) {
         let title = display_title(track);
-        platform_media::set_metadata(
-            &self.artwork,
-            self.controls.borrow_mut().as_mut(),
-            track,
-            &title,
-        );
+        platform_media::set_metadata(self.controls.borrow_mut().as_mut(), track, &title);
     }
 
     /// Push the current track's metadata and the playback state

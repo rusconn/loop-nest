@@ -129,7 +129,6 @@ fn scan_one(
             },
             samples: info.duration_frames.unwrap_or(0),
             sample_rate: info.sample_rate,
-            channels: u8::try_from(info.channels).unwrap_or(u8::MAX),
             loop_region: info
                 .loop_start
                 .zip(info.loop_end)
@@ -304,7 +303,6 @@ mod tests {
             metadata: TrackMetadata::default(),
             samples: 44_100,
             sample_rate: 44_100,
-            channels: 2,
             loop_region: None,
         }
     }
@@ -397,7 +395,6 @@ struct PendingScan {
 #[derive(Default)]
 pub(crate) struct Library {
     tracks: Vec<Track>,
-    skipped: Vec<PathBuf>,
     query: String,
     visible: Vec<usize>,
     pending: Option<PendingScan>,
@@ -429,10 +426,6 @@ impl Library {
     /// the ones matching the search query, in library order.
     pub(crate) fn visible(&self) -> &[usize] {
         &self.visible
-    }
-
-    pub(crate) fn skipped(&self) -> &[PathBuf] {
-        &self.skipped
     }
 
     /// Set the search query and refilter. The query is session
@@ -536,7 +529,6 @@ impl Library {
         if replace {
             self.queued.clear();
             self.tracks.clear();
-            self.skipped.clear();
             self.refresh_visible();
         }
         let fingerprints = fingerprints();
@@ -591,9 +583,8 @@ impl Library {
                         outcome.changed = true;
                     }
                 }
-                Ok(ScanEvent::Skipped(path)) => {
+                Ok(ScanEvent::Skipped(_path)) => {
                     scan.skipped += 1;
-                    self.skipped.push(path);
                 }
                 // Done, or the thread died without it: either
                 // way the job is over.

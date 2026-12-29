@@ -117,11 +117,6 @@ impl Controller {
     }
 
     #[must_use]
-    pub fn skipped(&self) -> &[PathBuf] {
-        self.library.skipped()
-    }
-
-    #[must_use]
     pub fn current(&self) -> Option<&Track> {
         self.playback
             .current_index()
@@ -493,7 +488,6 @@ mod tests {
             metadata: TrackMetadata::default(),
             samples: 44_100,
             sample_rate: 44_100,
-            channels: 2,
             loop_region: None,
         }
     }

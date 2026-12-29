@@ -136,7 +136,6 @@ mod tests {
             },
             samples: 44_100,
             sample_rate: 44_100,
-            channels: 2,
             loop_region: None,
         }
     }

@@ -11,9 +11,9 @@ pub struct ConfigStore {
 
 /// The app-wide settings. Every field has a default, so a missing
 /// file, a missing table and a missing key all mean the same thing.
-/// Keys this build does not know are kept in `unknown` (and reported
-/// on load) instead of failing the parse: a config written by a
-/// newer build stays usable.
+/// Keys this build does not know are reported on load instead of
+/// failing the parse: a config written by a newer build stays
+/// usable.
 /// Loading reads key by key from the parsed table, so a value of
 /// the wrong type costs only its own key (reported, default used),
 /// never the whole file; only a syntax error does that.
@@ -23,7 +23,6 @@ pub struct Config {
     pub font: FontConfig,
     pub audio: AudioConfig,
     pub ui: UiConfig,
-    pub unknown: toml::Table,
 }
 
 /// Loudness normalization settings.
@@ -36,7 +35,6 @@ pub struct LoudnessConfig {
     /// The integrated loudness playback is leveled to, in LUFS.
     /// Clamped to -24..=-10 on load.
     pub target_lufs: f64,
-    pub unknown: toml::Table,
 }
 
 impl LoudnessConfig {
@@ -50,7 +48,6 @@ impl Default for LoudnessConfig {
         Self {
             enabled: true,
             target_lufs: Self::DEFAULT_TARGET_LUFS,
-            unknown: toml::Table::new(),
         }
     }
 }
@@ -71,7 +68,6 @@ pub struct FontConfig {
     pub size: f64,
     /// The font weight. Clamped to 100..=900 on load.
     pub weight: i64,
-    pub unknown: toml::Table,
 }
 
 impl FontConfig {
@@ -89,7 +85,6 @@ impl Default for FontConfig {
             family: None,
             size: Self::DEFAULT_SIZE,
             weight: Self::DEFAULT_WEIGHT,
-            unknown: toml::Table::new(),
         }
     }
 }
@@ -103,7 +98,6 @@ pub struct AudioConfig {
     /// failing the whole parse; load normalizes it to a known
     /// value.
     pub resampling: String,
-    pub unknown: toml::Table,
 }
 
 impl AudioConfig {
@@ -119,7 +113,6 @@ impl Default for AudioConfig {
     fn default() -> Self {
         Self {
             resampling: default_resampling(),
-            unknown: toml::Table::new(),
         }
     }
 }
@@ -130,14 +123,12 @@ pub struct UiConfig {
     /// The icon style: `"fill"` or `"line"`. Kept as text like
     /// the resampling name; load normalizes it to a known value.
     pub icon_style: String,
-    pub unknown: toml::Table,
 }
 
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
             icon_style: "fill".to_owned(),
-            unknown: toml::Table::new(),
         }
     }
 }
@@ -153,8 +144,7 @@ impl ConfigStore {
             Ok(text) => match text.parse::<toml::Table>() {
                 Ok(table) => {
                     let mut notices = Vec::new();
-                    let mut config = extract(table, path, &mut notices);
-                    let unknown = unknown_keys(&config);
+                    let (mut config, unknown) = extract(table, path, &mut notices);
                     if !unknown.is_empty() {
                         notices.push(Notice::ConfigUnknownKeys {
                             path: path.to_path_buf(),
@@ -189,7 +179,11 @@ impl ConfigStore {
 /// A value of the wrong type is reported and its default used;
 /// everything else in the file still applies. What is left over
 /// is the unknown keys.
-fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Config {
+fn extract(
+    mut table: toml::Table,
+    path: &Path,
+    notices: &mut Vec<Notice>,
+) -> (Config, Vec<String>) {
     let mut config = Config::default();
     let mut take = Take { path, notices };
 
@@ -212,7 +206,6 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Co
     ) {
         config.loudness.target_lufs = target;
     }
-    config.loudness.unknown = loudness;
 
     let mut font = take.table(&mut table, "font");
     if let Some(family) = take.value(
@@ -242,7 +235,6 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Co
     ) {
         config.font.weight = weight;
     }
-    config.font.unknown = font;
 
     let mut audio = take.table(&mut table, "audio");
     if let Some(resampling) = take.value(
@@ -254,7 +246,6 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Co
     ) {
         config.audio.resampling = resampling;
     }
-    config.audio.unknown = audio;
 
     let mut ui = take.table(&mut table, "ui");
     if let Some(icon_style) = take.value(&mut ui, "icon_style", "ui.icon_style", "fill", |v| {
@@ -262,10 +253,19 @@ fn extract(mut table: toml::Table, path: &Path, notices: &mut Vec<Notice>) -> Co
     }) {
         config.ui.icon_style = icon_style;
     }
-    config.ui.unknown = ui;
 
-    config.unknown = table;
-    config
+    // Whatever is left over is unknown to this build; report
+    // the keys (top level first, then per table) and drop them.
+    let mut unknown: Vec<String> = table.keys().cloned().collect();
+    for (name, leftover) in [
+        ("loudness", loudness),
+        ("font", font),
+        ("audio", audio),
+        ("ui", ui),
+    ] {
+        unknown.extend(leftover.keys().map(|key| format!("{name}.{key}")));
+    }
+    (config, unknown)
 }
 
 /// The extraction context: where notices go.
@@ -333,27 +333,6 @@ fn invalid(path: &Path, key: &str, found: &toml::Value, used: &str, notices: &mu
 
 /// The dotted paths of every key this build does not know, at the
 /// top level and inside the known tables.
-fn unknown_keys(config: &Config) -> Vec<String> {
-    let mut keys: Vec<String> = config.unknown.keys().cloned().collect();
-    keys.extend(
-        config
-            .loudness
-            .unknown
-            .keys()
-            .map(|key| format!("loudness.{key}")),
-    );
-    keys.extend(config.font.unknown.keys().map(|key| format!("font.{key}")));
-    keys.extend(
-        config
-            .audio
-            .unknown
-            .keys()
-            .map(|key| format!("audio.{key}")),
-    );
-    keys.extend(config.ui.unknown.keys().map(|key| format!("ui.{key}")));
-    keys
-}
-
 /// Bring every adjustable value into range, reporting what
 /// changed. The file itself is never rewritten.
 fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {

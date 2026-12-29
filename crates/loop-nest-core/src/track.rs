@@ -13,7 +13,6 @@ pub struct Track {
     /// Total length in samples per channel (0 when the file does not say).
     pub samples: u64,
     pub sample_rate: u32,
-    pub channels: u8,
     /// The loop region from the file's loop tags, when it has a valid one.
     pub loop_region: Option<LoopRegion>,
 }

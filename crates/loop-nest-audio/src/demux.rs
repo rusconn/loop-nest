@@ -326,14 +326,6 @@ impl DemuxFeeder {
         (start, samples)
     }
 
-    /// True when the stream is exhausted and every frame is taken.
-    pub fn at_eof(&mut self) -> bool {
-        if !self.decode_done {
-            self.fill(1);
-        }
-        self.decode_done && self.pending_frames() == 0
-    }
-
     #[must_use]
     pub fn total_frames(&self) -> u64 {
         self.total_frames

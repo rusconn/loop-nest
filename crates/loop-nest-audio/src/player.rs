@@ -157,7 +157,6 @@ impl Engine {
             1.0,
             resampling,
         );
-        consumer.prewarm();
 
         let out_channels = config.channels as usize;
         let stream = match device.build_output_stream(
@@ -339,10 +338,6 @@ impl Engine {
 
     pub fn device_sample_rate(&self) -> u32 {
         self.device_sample_rate
-    }
-
-    pub fn channels(&self) -> usize {
-        2
     }
 }
 
