@@ -23,6 +23,8 @@ export component SliderPopup inherits PopupWindow {
     callback toggle-playback();
     callback toggle-mute();
     callback plain-step(float);
+    callback open-folder();
+    callback add-files();
 
     // The default policy is close-on-click (any click closes);
     // outside-only is what a control popup wants.
@@ -53,6 +55,12 @@ export component SliderPopup inherits PopupWindow {
         }
         plain-step(d) => {
             root.plain-step(d);
+        }
+        open-folder => {
+            root.open-folder();
+        }
+        add-files => {
+            root.add-files();
         }
 
         body := Rectangle {

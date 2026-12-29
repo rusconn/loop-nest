@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Keyboard shortcuts to open folders (`Cmd`/`Ctrl` + `O`) and add files (`Cmd`/`Ctrl` + `Shift` + `O`)
+
 ## [0.16.0] - 2026-12-28
 
 ### Added

@@ -38,6 +38,8 @@ export component PlayerPill inherits Rectangle {
     callback seek-relative(float);
     callback step-volume(float);
     callback step-pitch(float);
+    callback open-folder();
+    callback add-files();
 
     height: 40px;
     background: Palette.background-deep;
@@ -139,6 +141,12 @@ export component PlayerPill inherits Rectangle {
                 plain-step(d) => {
                     root.step-volume(d * 5);
                 }
+                open-folder => {
+                    root.open-folder();
+                }
+                add-files => {
+                    root.add-files();
+                }
             }
         }
 
@@ -191,6 +199,12 @@ export component PlayerPill inherits Rectangle {
                 }
                 plain-step(d) => {
                     root.step-pitch(d);
+                }
+                open-folder => {
+                    root.open-folder();
+                }
+                add-files => {
+                    root.add-files();
                 }
             }
         }

@@ -299,6 +299,8 @@ export component ShortcutKeys inherits FocusScope {
     callback toggle-playback();
     callback toggle-mute();
     callback find();
+    callback open-folder();
+    callback add-files();
     // Plain up/down arrows: only the popups use them, to step
     // the very control they host.
     callback plain-step(float);
@@ -309,6 +311,16 @@ export component ShortcutKeys inherits FocusScope {
         // (the field is already open then).
         if event.text == "f" && event.modifiers.control && !event.modifiers.shift {
             root.find();
+            return accept;
+        }
+        // Opening is likewise useful before anything is loaded,
+        // and while suspended it cannot be typing.
+        if event.text == "o" && event.modifiers.control && !event.modifiers.shift {
+            root.open-folder();
+            return accept;
+        }
+        if event.text == "O" && event.modifiers.control && event.modifiers.shift {
+            root.add-files();
             return accept;
         }
         if root.suspend || !root.has-track {

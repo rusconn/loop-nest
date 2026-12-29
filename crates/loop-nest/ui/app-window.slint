@@ -172,6 +172,12 @@ export component AppWindow inherits Window {
         toggle-mute => {
             root.toggle-mute();
         }
+        open-folder => {
+            root.open-folder();
+        }
+        add-files => {
+            root.add-files();
+        }
 
         VerticalLayout {
             Toolbar {
@@ -266,6 +272,12 @@ export component AppWindow inherits Window {
                     }
                     step-pitch(d) => {
                         root.step-pitch(d);
+                    }
+                    open-folder => {
+                        root.open-folder();
+                    }
+                    add-files => {
+                        root.add-files();
                     }
                 }
             }
