@@ -89,6 +89,8 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
       - name: Build the distribution archive
+        env:
+          LOOPNEST_PROFILE: dist
         run: ${{ matrix.package }}
       - name: Save the archive
         uses: actions/upload-artifact@v6

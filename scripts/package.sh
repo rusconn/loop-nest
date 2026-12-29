@@ -10,7 +10,10 @@ cd "$(dirname "$0")/.."
 
 label=${1:?usage: package.sh <linux-x86_64|windows-x86_64>}
 
-cargo build --release --locked -p loop-nest
+# CI sets LOOPNEST_PROFILE=dist for the shipped artifact;
+# local runs keep the faster release profile.
+profile=${LOOPNEST_PROFILE:-release}
+cargo build --profile "$profile" --locked -p loop-nest
 
 # python3 on Linux, python on the Windows runner.
 python=$(command -v python3 || command -v python)
@@ -27,13 +30,13 @@ cp LICENSE THIRD-PARTY-NOTICES.md "$stage/"
 
 case "$label" in
 linux-*)
-    cp target/release/loop-nest "$stage/"
+    cp "target/$profile/loop-nest" "$stage/"
     archive="target/bundle/LoopNest-$version-$label.tar.gz"
     rm -f "$archive"
     tar -czf "$archive" -C "$stage" loop-nest LICENSE THIRD-PARTY-NOTICES.md
     ;;
 windows-*)
-    cp target/release/loop-nest.exe "$stage/"
+    cp "target/$profile/loop-nest.exe" "$stage/"
     archive="target/bundle/LoopNest-$version-$label.zip"
     rm -f "$archive"
     # The archive holds the files at its root, so zip from

@@ -4,7 +4,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-cargo build --release -p loop-nest
+# CI sets LOOPNEST_PROFILE=dist for the shipped artifact;
+# local runs keep the faster release profile.
+profile=${LOOPNEST_PROFILE:-release}
+cargo build --profile "$profile" -p loop-nest
 
 version=$(cargo metadata --no-deps --format-version 1 |
     python3 -c 'import json, sys
@@ -14,7 +17,7 @@ print(next(p["version"] for p in packages if p["name"] == "loop-nest"))')
 app="target/bundle/LoopNest.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/loop-nest "$app/Contents/MacOS/loop-nest"
+cp "target/$profile/loop-nest" "$app/Contents/MacOS/loop-nest"
 cp crates/loop-nest/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 sed "s/{{VERSION}}/$version/g" crates/loop-nest/Info.plist >"$app/Contents/Info.plist"
 

@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Keyboard shortcuts to open folders (`Cmd`/`Ctrl` + `O`) and add files (`Cmd`/`Ctrl` + `Shift` + `O`)
 
+### Changed
+
+- Release archives are now built with fat LTO, making the binaries smaller
+
 ### Fixed
 
 - A volume in tracks.json that is not a multiple of 5 is now snapped to the nearest multiple when read, matching the slider and keyboard steps

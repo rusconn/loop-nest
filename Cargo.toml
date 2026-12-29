@@ -22,13 +22,20 @@ debug = false
 [profile.dev.package.rubato]
 opt-level = 3
 
-# Release builds are the shipped artifact: squeeze the binary
-# and the hot paths. Thin LTO keeps release builds fast; fat
-# bought nothing measurable on this app. A panic is a bug with
-# no recovery story here, so unwinding tables are not worth
-# their size.
+# Release builds squeeze the binary and the hot paths. Thin
+# LTO keeps local release builds fast; the distribution
+# profile below pays for fat LTO where the artifact ships. A
+# panic is a bug with no recovery story here, so unwinding
+# tables are not worth their size.
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# The shipped artifact: fat LTO for a smaller binary. CI
+# builds the archives with this profile (LOOPNEST_PROFILE);
+# local release builds stay thin.
+[profile.dist]
+inherits = "release"
+lto = "fat"
