@@ -216,7 +216,9 @@ impl Consumer {
             fade_in_done: 0,
             fade_frames: 0,
             was_playing: false,
-            transport: 1.0,
+            // Nothing has sounded yet: start silent so the
+            // first playback fades in like a resume does.
+            transport: 0.0,
             resampler: None,
             cur_ratio: 1.0,
             stage_in: Vec::new(),
@@ -666,7 +668,12 @@ impl Consumer {
     /// (bypass) or starts the tail flush (resampling). Returns
     /// whether a chunk was popped.
     fn pop_next(&mut self) -> bool {
-        let generation = self.active_generation.expect("active generation");
+        // The output callback can run before the first
+        // generation is adopted (the stream starts before
+        // playback does); there is nothing to pop yet.
+        let Some(generation) = self.active_generation else {
+            return false;
+        };
         loop {
             let chunk = {
                 let mut queue = self.shared.queue.lock().expect("queue lock");
@@ -1105,4 +1112,21 @@ fn apply_gain(gain_bits: &mut u32, channels: usize, samples: &mut [f32], target_
         }
     }
     *gain_bits = gain.to_bits();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_before_first_playback_is_silent() {
+        // The output callback can run before playback starts
+        // and before any generation is adopted; it must emit
+        // silence, not panic.
+        let shared = Arc::new(Shared::new(1.0, 1.0, Resampling::Linear));
+        let mut consumer = Consumer::new(shared, 2, 0, 48_000, 0, 1.0, Resampling::Linear);
+        let mut out = [1.0f32; 64];
+        consumer.render(&mut out);
+        assert!(out.iter().all(|sample| *sample == 0.0));
+    }
 }
