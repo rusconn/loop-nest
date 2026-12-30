@@ -48,10 +48,12 @@ On Windows, LoopNest creates a Start-menu shortcut on first launch so the media 
 
 ### Linux
 
-Note: the Linux build is untested on a real Linux desktop yet, as the author has no Linux machine. It may have rough edges; reports are welcome.
+Verified on Debian 13 with GNOME (in a virtual machine); other desktops may have rough edges, and reports are welcome.
 
 1. Extract the tarball and put `loop-nest` wherever you like, for example `~/.local/bin/`.
-2. It needs the ALSA, D-Bus, fontconfig, and libxkbcommon-x11 libraries at runtime, which most desktops already have. On Debian/Ubuntu: `sudo apt install libasound2 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0`. The open dialogs go through xdg-desktop-portal, so a portal backend (such as xdg-desktop-portal-gtk) must be installed.
+2. It needs the ALSA, D-Bus, fontconfig, Wayland, X11, and libxkbcommon libraries at runtime, which most desktops already have. On Debian/Ubuntu: `sudo apt install libasound2 libdbus-1-3 libfontconfig1 libwayland-client0 libx11-6 libx11-xcb1 libxcb1 libxi6 libxcursor1 libxkbcommon0 libxkbcommon-x11-0`. On PipeWire systems, sound goes through the `pipewire-alsa` package. The open dialogs go through xdg-desktop-portal, so a portal backend (such as xdg-desktop-portal-gtk) must be installed.
+
+On Linux, LoopNest installs a desktop entry and icon under `~/.local/share/` on first launch so the desktop can show its name and icon; they are refreshed if the binary moves.
 
 ## Usage
 
