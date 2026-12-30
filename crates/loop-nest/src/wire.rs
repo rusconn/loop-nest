@@ -555,22 +555,42 @@ pub(crate) fn wire_openers(
     notifier: &Rc<Notifier>,
     tick: &Rc<SyncTick>,
 ) {
+    // The dialogs are asynchronous on every platform: a
+    // synchronous one blocks the event loop, which Linux
+    // desktops report as the app not responding. One dialog
+    // at a time, shared by both openers.
+    let dialog_open = Rc::new(Cell::new(false));
+
     window.global::<Actions>().on_open_folder({
         let controller = controller.clone();
         let model = model.clone();
         let tick = tick.clone();
+        let dialog_open = dialog_open.clone();
         let weak = window.as_weak();
         move || {
-            let Some(window) = weak.upgrade() else {
+            if dialog_open.replace(true) {
                 return;
-            };
-            let Some(folders) = rfd::FileDialog::new().pick_folders() else {
-                return;
-            };
-            apply_open(&window, &controller, &model, |controller| {
-                controller.open_paths(&folders);
+            }
+            let controller = controller.clone();
+            let model = model.clone();
+            let tick = tick.clone();
+            let dialog_open = dialog_open.clone();
+            let weak = weak.clone();
+            let _ = slint::spawn_local(async move {
+                let picked = rfd::AsyncFileDialog::new().pick_folders().await;
+                dialog_open.set(false);
+                let (Some(folders), Some(window)) = (picked, weak.upgrade()) else {
+                    return;
+                };
+                let folders: Vec<PathBuf> = folders
+                    .iter()
+                    .map(|folder| folder.path().to_path_buf())
+                    .collect();
+                apply_open(&window, &controller, &model, |controller| {
+                    controller.open_paths(&folders);
+                });
+                tick.run();
             });
-            tick.run();
         }
     });
 
@@ -578,21 +598,33 @@ pub(crate) fn wire_openers(
         let controller = controller.clone();
         let model = model.clone();
         let tick = tick.clone();
+        let dialog_open = dialog_open.clone();
         let weak = window.as_weak();
         move || {
-            let Some(window) = weak.upgrade() else {
+            if dialog_open.replace(true) {
                 return;
-            };
-            let Some(files) = rfd::FileDialog::new()
-                .add_filter("Audio", &["ogg", "mp3", "wav", "m4a", "flac"])
-                .pick_files()
-            else {
-                return;
-            };
-            apply_open(&window, &controller, &model, |controller| {
-                controller.open_paths(&files);
+            }
+            let controller = controller.clone();
+            let model = model.clone();
+            let tick = tick.clone();
+            let dialog_open = dialog_open.clone();
+            let weak = weak.clone();
+            let _ = slint::spawn_local(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .add_filter("Audio", &["ogg", "mp3", "wav", "m4a", "flac"])
+                    .pick_files()
+                    .await;
+                dialog_open.set(false);
+                let (Some(files), Some(window)) = (picked, weak.upgrade()) else {
+                    return;
+                };
+                let files: Vec<PathBuf> =
+                    files.iter().map(|file| file.path().to_path_buf()).collect();
+                apply_open(&window, &controller, &model, |controller| {
+                    controller.open_paths(&files);
+                });
+                tick.run();
             });
-            tick.run();
         }
     });
 
