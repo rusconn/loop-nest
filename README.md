@@ -14,7 +14,7 @@ A [web version](https://loop-nest.web.app/) is also available for trying LoopNes
 - **Library search** — filter a large library down to what you want to hear.
 - **OS media integration** — works with the media keys and the system's Now Playing controls.
 - **No network access** — LoopNest never connects to the network; there are no accounts, no telemetry, and no update checks.
-- **Lightweight** — a native app in a single binary of about 12 MB on macOS and Windows and 17 MB on Linux, using around 25 MB of memory while playing.
+- **Lightweight** — a native app in a single binary of about 12 MB on macOS and Windows, using around 25 MB of memory while playing.
 
 ## Supported formats
 
@@ -48,7 +48,7 @@ On Windows, LoopNest creates a Start-menu shortcut on first launch so the media 
 
 ### Linux
 
-Verified on Debian 13 with GNOME (in a virtual machine); other desktops may have rough edges, and reports are welcome.
+Linux support is experimental. The build is verified on Debian 13 with GNOME in a virtual machine (through Rosetta on Apple Silicon); other desktops and native x86_64 hardware are untested, and reports are welcome.
 
 1. Extract the tarball and put `loop-nest` wherever you like, for example `~/.local/bin/`.
 2. It needs the ALSA, D-Bus, fontconfig, Wayland, X11, and libxkbcommon libraries at runtime, which most desktops already have. On Debian/Ubuntu: `sudo apt install libasound2 libdbus-1-3 libfontconfig1 libwayland-client0 libx11-6 libx11-xcb1 libxcb1 libxi6 libxcursor1 libxkbcommon0 libxkbcommon-x11-0`. On PipeWire systems, sound goes through the `pipewire-alsa` package. The open dialogs go through xdg-desktop-portal, so a portal backend (such as xdg-desktop-portal-gtk) must be installed.
