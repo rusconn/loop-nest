@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The app could crash on the first track selection when the audio callback ran before playback started, as it does on Linux with PipeWire
 - On Linux, drag and drop and window position restore now work on Wayland desktops too, by running through XWayland when it is available
 - On Linux, the app is no longer reported as not responding while a folder or file dialog is open
+- On Linux, the desktop now shows the app's name and icon instead of an unknown application
 
 ## [0.18.0] - 2026-12-29
 
