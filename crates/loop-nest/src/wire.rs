@@ -568,29 +568,15 @@ pub(crate) fn wire_openers(
         let dialog_open = dialog_open.clone();
         let weak = window.as_weak();
         move || {
-            if dialog_open.replace(true) {
-                return;
-            }
-            let controller = controller.clone();
-            let model = model.clone();
-            let tick = tick.clone();
-            let dialog_open = dialog_open.clone();
-            let weak = weak.clone();
-            let _ = slint::spawn_local(async move {
-                let picked = rfd::AsyncFileDialog::new().pick_folders().await;
-                dialog_open.set(false);
-                let (Some(folders), Some(window)) = (picked, weak.upgrade()) else {
-                    return;
-                };
-                let folders: Vec<PathBuf> = folders
-                    .iter()
-                    .map(|folder| folder.path().to_path_buf())
-                    .collect();
-                apply_open(&window, &controller, &model, |controller| {
-                    controller.open_paths(&folders);
-                });
-                tick.run();
-            });
+            spawn_pick(
+                &dialog_open,
+                &weak,
+                &controller,
+                &model,
+                &tick,
+                rfd::AsyncFileDialog::new(),
+                true,
+            );
         }
     });
 
@@ -601,30 +587,16 @@ pub(crate) fn wire_openers(
         let dialog_open = dialog_open.clone();
         let weak = window.as_weak();
         move || {
-            if dialog_open.replace(true) {
-                return;
-            }
-            let controller = controller.clone();
-            let model = model.clone();
-            let tick = tick.clone();
-            let dialog_open = dialog_open.clone();
-            let weak = weak.clone();
-            let _ = slint::spawn_local(async move {
-                let picked = rfd::AsyncFileDialog::new()
-                    .add_filter("Audio", &["ogg", "mp3", "wav", "m4a", "flac"])
-                    .pick_files()
-                    .await;
-                dialog_open.set(false);
-                let (Some(files), Some(window)) = (picked, weak.upgrade()) else {
-                    return;
-                };
-                let files: Vec<PathBuf> =
-                    files.iter().map(|file| file.path().to_path_buf()).collect();
-                apply_open(&window, &controller, &model, |controller| {
-                    controller.open_paths(&files);
-                });
-                tick.run();
-            });
+            spawn_pick(
+                &dialog_open,
+                &weak,
+                &controller,
+                &model,
+                &tick,
+                rfd::AsyncFileDialog::new()
+                    .add_filter("Audio", &["ogg", "mp3", "wav", "m4a", "flac"]),
+                false,
+            );
         }
     });
 
@@ -647,6 +619,56 @@ pub(crate) fn wire_openers(
             }
         }
     });
+}
+
+/// Show one picker dialog and apply what it returns. The
+/// parent window is set so the dialog stays attached to the
+/// app window instead of falling behind it.
+fn spawn_pick(
+    dialog_open: &Rc<Cell<bool>>,
+    weak: &slint::Weak<AppWindow>,
+    controller: &Rc<RefCell<Controller>>,
+    model: &Rc<VecModel<TrackRow>>,
+    tick: &Rc<SyncTick>,
+    dialog: rfd::AsyncFileDialog,
+    folders: bool,
+) {
+    if dialog_open.replace(true) {
+        return;
+    }
+    let controller = controller.clone();
+    let model = model.clone();
+    let tick = tick.clone();
+    let open_flag = dialog_open.clone();
+    let weak = weak.clone();
+    if slint::spawn_local(async move {
+        let parent = weak.upgrade().map(|window| window.window().window_handle());
+        let mut dialog = dialog;
+        if let Some(parent) = &parent {
+            dialog = dialog.set_parent(parent);
+        }
+        let picked = if folders {
+            dialog.pick_folders().await
+        } else {
+            dialog.pick_files().await
+        };
+        open_flag.set(false);
+        let (Some(picked), Some(window)) = (picked, weak.upgrade()) else {
+            return;
+        };
+        let paths: Vec<PathBuf> = picked
+            .iter()
+            .map(|handle| handle.path().to_path_buf())
+            .collect();
+        apply_open(&window, &controller, &model, |controller| {
+            controller.open_paths(&paths);
+        });
+        tick.run();
+    })
+    .is_err()
+    {
+        dialog_open.set(false);
+    }
 }
 
 /// The search field's winit-side handling: track the cursor

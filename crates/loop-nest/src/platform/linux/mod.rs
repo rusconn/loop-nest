@@ -83,7 +83,7 @@ fn write_if_changed(path: &std::path::Path, contents: &[u8]) {
 }
 
 /// Prefer the X11 backend (through `XWayland` on a Wayland
-/// desktop) whenever an X server is reachable: winit's
+/// desktop) whenever `DISPLAY` is set: winit's
 /// Wayland backend has no file-drop support, and Wayland
 /// clients cannot read or set their window position, so
 /// drops and position restore only work on X11. Without a
