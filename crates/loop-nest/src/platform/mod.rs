@@ -20,7 +20,7 @@ use macos as imp;
 use windows as imp;
 
 pub(crate) use imp::media;
-pub(crate) use imp::{UI_FONT_FAMILY, dress_window, prepare, set_window_icon};
+pub(crate) use imp::{UI_FONT_FAMILY, configure_backend, dress_window, prepare, set_window_icon};
 
 /// Whether the native window exists yet, and the handle the
 /// media controls need from it.

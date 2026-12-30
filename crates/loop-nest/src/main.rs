@@ -26,10 +26,12 @@ fn main() -> Result<(), slint::PlatformError> {
     // The software renderer keeps the footprint small (measured
     // well below femtovg at this window size), and the scene is a
     // few hundred pixels of flat UI, so CPU rendering is cheap.
-    let _ = slint::BackendSelector::new()
-        .backend_name("winit".to_owned())
-        .renderer_name("software".to_owned())
-        .select();
+    let _ = platform::configure_backend(
+        slint::BackendSelector::new()
+            .backend_name("winit".to_owned())
+            .renderer_name("software".to_owned()),
+    )
+    .select();
 
     let Some(controller) = Controller::start() else {
         eprintln!("loop-nest: could not determine the application directories");

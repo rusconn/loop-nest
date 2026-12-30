@@ -8,6 +8,10 @@ pub(crate) const UI_FONT_FAMILY: &str = "Menlo";
 
 pub(crate) fn prepare() {}
 
+pub(crate) fn configure_backend(selector: slint::BackendSelector) -> slint::BackendSelector {
+    selector
+}
+
 pub(crate) fn dress_window(window: &slint::Window) {
     match_title_bar_to_background(window);
 }

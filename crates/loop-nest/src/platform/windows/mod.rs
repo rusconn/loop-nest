@@ -13,6 +13,10 @@ pub(crate) fn prepare() {
     ensure_start_menu_shortcut();
 }
 
+pub(crate) fn configure_backend(selector: slint::BackendSelector) -> slint::BackendSelector {
+    selector
+}
+
 /// Name the process for the shell, so the media controls
 /// resolve it through the Start-menu shortcut instead of
 /// showing an unknown application.
