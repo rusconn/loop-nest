@@ -253,6 +253,21 @@ impl PacketCursor {
         self.started = true;
     }
 
+    /// Take back a packet buffer `next_packet` handed out, so the
+    /// next packet assembles into its capacity instead of
+    /// allocating afresh. Oversized buffers (a setup header, say)
+    /// are dropped rather than retained for the cursor's life.
+    pub fn recycle(&mut self, mut data: Vec<u8>) {
+        const MAX_RETAINED: usize = 16 * 1024;
+        if self.partial.is_empty()
+            && data.capacity() > self.partial.capacity()
+            && data.capacity() <= MAX_RETAINED
+        {
+            data.clear();
+            self.partial = data;
+        }
+    }
+
     fn load_page(&mut self, file: &File, pages: &[PageInfo]) -> io::Result<bool> {
         let Some(info) = pages.get(self.load_next) else {
             return Ok(false);
@@ -328,5 +343,29 @@ impl PacketCursor {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recycled_packet_buffer_is_reused() {
+        let mut cursor = PacketCursor::new();
+        let mut data = Vec::with_capacity(4096);
+        data.extend_from_slice(&[1, 2, 3]);
+        let ptr = data.as_ptr();
+        cursor.recycle(data);
+        assert_eq!(cursor.partial.len(), 0);
+        assert_eq!(cursor.partial.capacity(), 4096);
+        assert_eq!(cursor.partial.as_ptr(), ptr);
+    }
+
+    #[test]
+    fn oversized_packet_buffer_is_not_retained() {
+        let mut cursor = PacketCursor::new();
+        cursor.recycle(Vec::with_capacity(64 * 1024));
+        assert_eq!(cursor.partial.capacity(), 0);
     }
 }

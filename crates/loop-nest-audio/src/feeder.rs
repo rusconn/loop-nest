@@ -31,7 +31,7 @@ use symphonia::core::{
     codecs::audio::{
         AudioCodecParameters, AudioDecoder, AudioDecoderOptions, well_known::CODEC_ID_VORBIS,
     },
-    packet::Packet,
+    packet::PacketRef,
     units::{Duration as PacketDuration, Timestamp},
 };
 
@@ -142,12 +142,15 @@ impl OggFeeder {
                 last_completed = Some(packet.completes_on_page);
             }
             if packet.partial || is_header_packet(&packet.data) {
+                self.cursor.recycle(packet.data);
                 continue;
             }
             if first_audio.is_none() {
                 first_audio = Some(packet.completes_on_page);
             }
-            raw += self.decode_packet(&packet.data)? as i64;
+            let decoded = self.decode_packet(&packet.data);
+            self.cursor.recycle(packet.data);
+            raw += decoded? as i64;
         }
         self.base_offset = offset.unwrap_or(0);
         self.first_audio_page = first_audio.unwrap_or(0);
@@ -198,7 +201,7 @@ impl OggFeeder {
         // Trims stay zero: stream start/end handling lives in the
         // base_offset calibration and the tail clamp below, not in
         // per-packet trims.
-        let packet = Packet::new(
+        let packet = PacketRef::new(
             self.track_id,
             Timestamp::new(self.raw_pos.max(0)),
             PacketDuration::ZERO,
@@ -206,7 +209,7 @@ impl OggFeeder {
         );
         let decoded = self
             .decoder
-            .decode(&packet)
+            .decode_ref(&packet)
             .map_err(|e| Error::Decode(e.to_string()))?;
         let GenericAudioBufferRef::F32(buf) = decoded else {
             return Err(Error::Decode("decoder produced non-f32 samples".into()));
@@ -259,9 +262,12 @@ impl OggFeeder {
                 self.apply_snap();
             }
             if packet.partial || is_header_packet(&packet.data) {
+                self.cursor.recycle(packet.data);
                 continue;
             }
-            if self.decode_packet(&packet.data).is_err() {
+            let decoded = self.decode_packet(&packet.data);
+            self.cursor.recycle(packet.data);
+            if decoded.is_err() {
                 self.decode_done = true;
             }
         }

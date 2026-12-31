@@ -222,6 +222,7 @@ fn fingerprint_ogg(path: &Path) -> Result<String> {
             hasher.update(&packet.data);
             audio_packets += 1;
         }
+        cursor.recycle(packet.data);
     }
     if audio_packets == 0 {
         return Err(Error::Format("no audio packets found".into()));
