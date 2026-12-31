@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Slightly reduced memory allocations during playback, search, and track registration
+- FLAC tracks are now identified faster during registration
+
 ## [0.18.1] - 2026-12-30
 
 ### Fixed
