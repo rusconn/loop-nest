@@ -441,7 +441,7 @@ impl Library {
     }
 
     fn refresh_visible(&mut self) {
-        self.visible = search::filter_indices(&self.tracks, &self.query);
+        search::filter_into(&self.tracks, &self.query, &mut self.visible);
     }
 
     /// The next (or previous) track to play, stepping within

@@ -6,6 +6,8 @@
 //! normalized the same way (see `normalize`), so the match is
 //! insensitive to case, ASCII width and the kana script.
 
+use std::{borrow::Cow, path::Path};
+
 use loop_nest_core::Track;
 
 // The half-width katakana block U+FF66..=U+FF9D and the
@@ -17,51 +19,57 @@ const FULLWIDTH: &str = "ヲァィゥェォャュョッーアイウエオカキ�
 const DAKUTEN: &str = "ウカキクケコサシスセソタチツテトハヒフヘホ";
 const HANDAKUTEN: &str = "ハヒフヘホ";
 
-/// The indices of the tracks matching `query`, in library order.
-/// An empty query matches every track.
-#[must_use]
-pub fn filter_indices(tracks: &[Track], query: &str) -> Vec<usize> {
+/// Fill `out` with the indices of the tracks matching `query`,
+/// in library order, reusing its capacity. An empty query
+/// matches every track.
+pub fn filter_into(tracks: &[Track], query: &str, out: &mut Vec<usize>) {
     let terms = terms(query);
-    tracks
-        .iter()
-        .enumerate()
-        .filter(|(_, track)| matches(track, &terms))
-        .map(|(index, _)| index)
-        .collect()
+    out.clear();
+    // The normalized fields, reused across tracks so filtering
+    // allocates nothing per track once they have grown.
+    let mut fields: [String; 6] = Default::default();
+    for (index, track) in tracks.iter().enumerate() {
+        if matches(track, &terms, &mut fields) {
+            out.push(index);
+        }
+    }
 }
 
 /// Whether the query has any term, i.e. a filter is in effect.
 #[must_use]
 pub fn is_active(query: &str) -> bool {
-    !terms(query).is_empty()
+    query.chars().any(|c| !c.is_whitespace())
 }
 
 fn terms(query: &str) -> Vec<String> {
     query.split_whitespace().map(normalize).collect()
 }
 
-fn matches(track: &Track, terms: &[String]) -> bool {
+fn folder_name(path: Option<&Path>) -> Cow<'_, str> {
+    path.and_then(Path::file_name)
+        .map_or(Cow::Borrowed(""), |name| name.to_string_lossy())
+}
+
+fn matches(track: &Track, terms: &[String], fields: &mut [String; 6]) -> bool {
     if terms.is_empty() {
         return true;
     }
     let parent = track.path.parent();
-    let grandparent = parent.and_then(std::path::Path::parent);
-    let folder_name = |path: Option<&std::path::Path>| {
-        path.and_then(std::path::Path::file_name)
-            .map_or_default(|name| name.to_string_lossy().into_owned())
-    };
-    let fields = [
-        track.metadata.title.clone().unwrap_or_default(),
-        track.metadata.artist.clone().unwrap_or_default(),
-        track.metadata.album.clone().unwrap_or_default(),
+    let grandparent = parent.and_then(Path::parent);
+    let raw: [Cow<'_, str>; 6] = [
+        Cow::Borrowed(track.metadata.title.as_deref().unwrap_or_default()),
+        Cow::Borrowed(track.metadata.artist.as_deref().unwrap_or_default()),
+        Cow::Borrowed(track.metadata.album.as_deref().unwrap_or_default()),
         track
             .path
             .file_name()
-            .map_or_default(|name| name.to_string_lossy().into_owned()),
+            .map_or(Cow::Borrowed(""), |name| name.to_string_lossy()),
         folder_name(parent),
         folder_name(grandparent),
     ];
-    let fields: Vec<String> = fields.iter().map(|field| normalize(field)).collect();
+    for (field, raw) in fields.iter_mut().zip(&raw) {
+        normalize_into(field, raw);
+    }
     terms
         .iter()
         .all(|term| fields.iter().any(|field| field.contains(term.as_str())))
@@ -73,11 +81,20 @@ fn matches(track: &Track, terms: &[String]) -> bool {
 /// everything is lowercased. Kanji variants, the long-vowel mark
 /// and small kana are deliberately left as they are.
 fn normalize(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    let mut out = String::new();
+    normalize_into(&mut out, text);
+    out
+}
+
+fn normalize_into(out: &mut String, text: &str) {
+    out.clear();
+    if out.capacity() < text.len() {
+        out.reserve(text.len());
+    }
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if ('\u{ff01}'..='\u{ff5e}').contains(&c) {
-            push_folded(&mut out, char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c));
+            push_folded(out, char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c));
         } else if ('\u{ff66}'..='\u{ff9d}').contains(&c) {
             let mut wide = widen(c);
             match chars.peek() {
@@ -91,12 +108,11 @@ fn normalize(text: &str) -> String {
                 }
                 _ => {}
             }
-            push_folded(&mut out, wide);
+            push_folded(out, wide);
         } else {
-            push_folded(&mut out, c);
+            push_folded(out, c);
         }
     }
-    out
 }
 
 fn widen(halfwidth: char) -> char {
@@ -124,6 +140,12 @@ mod tests {
     use loop_nest_core::TrackMetadata;
 
     use super::*;
+
+    fn filter_indices(tracks: &[Track], query: &str) -> Vec<usize> {
+        let mut out = Vec::new();
+        filter_into(tracks, query, &mut out);
+        out
+    }
 
     fn track(title: &str, artist: &str, album: &str, file: &str) -> Track {
         Track {
@@ -202,5 +224,20 @@ mod tests {
         // ...but nothing higher up the path does.
         assert_eq!(filter_indices(&tracks, "shared"), Vec::<usize>::new());
         assert_eq!(filter_indices(&tracks, "users"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn filter_into_reuses_the_output_buffer() {
+        let tracks = vec![
+            track("Dragon Ball Theme", "Kageyama", "", "db.mp3"),
+            track("Castle Town", "Sugiyama", "", "castle.flac"),
+        ];
+        let mut out = Vec::new();
+        filter_into(&tracks, "", &mut out);
+        assert_eq!(out, [0, 1]);
+        let ptr = out.as_ptr();
+        filter_into(&tracks, "dragon", &mut out);
+        assert_eq!(out, [0]);
+        assert_eq!(out.as_ptr(), ptr);
     }
 }

@@ -3,7 +3,9 @@
 //! tick that drives both.
 
 use std::{
+    borrow::Cow,
     cell::RefCell,
+    io::{self, Write as _},
     rc::Rc,
     sync::{
         Arc,
@@ -12,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use slint::{Model, Timer, TimerMode, VecModel, Weak};
+use slint::{Model, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use loop_nest_app::Controller;
 use loop_nest_core::Track;
@@ -24,9 +26,15 @@ use crate::{
 
 // narrowing casts here lose nothing that matters.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(crate) fn fmt_time(seconds: f64) -> String {
+pub(crate) fn fmt_time(seconds: f64) -> SharedString {
     let total = seconds.max(0.0).round() as u64;
-    format!("{}:{:02}", total / 60, total % 60)
+    // Formatted on the stack so the row's string is the only
+    // allocation; 24 bytes holds any u64 minute count.
+    let mut buf = [0u8; 24];
+    let mut cursor = io::Cursor::new(&mut buf[..]);
+    let _ = write!(cursor, "{}:{:02}", total / 60, total % 60);
+    let len = usize::try_from(cursor.position()).unwrap_or(0);
+    std::str::from_utf8(&buf[..len]).unwrap_or_default().into()
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -51,27 +59,30 @@ pub(crate) fn loop_range(controller: &Controller) -> (f32, f32) {
     )
 }
 
-pub(crate) fn display_title(track: &Track) -> String {
-    track.metadata.title.clone().unwrap_or_else(|| {
-        track.path.file_stem().map_or_else(
-            || track.path.display().to_string(),
-            |s| s.to_string_lossy().into_owned(),
-        )
-    })
+pub(crate) fn display_title(track: &Track) -> Cow<'_, str> {
+    if let Some(title) = &track.metadata.title {
+        return Cow::Borrowed(title);
+    }
+    track.path.file_stem().map_or_else(
+        || Cow::Owned(track.path.display().to_string()),
+        |s| s.to_string_lossy(),
+    )
+}
+
+fn track_row(controller: &Controller, index: usize) -> TrackRow {
+    let track = &controller.tracks()[index];
+    TrackRow {
+        title: SharedString::from(&*display_title(track)),
+        duration: fmt_time(track.duration_secs()),
+        index: i32::try_from(index).unwrap_or(i32::MAX),
+    }
 }
 
 pub(crate) fn track_rows(controller: &Controller) -> Vec<TrackRow> {
     controller
         .visible()
         .iter()
-        .map(|&index| {
-            let track = &controller.tracks()[index];
-            TrackRow {
-                title: display_title(track).into(),
-                duration: fmt_time(track.duration_secs()).into(),
-                index: i32::try_from(index).unwrap_or(i32::MAX),
-            }
-        })
+        .map(|&index| track_row(controller, index))
         .collect()
 }
 
@@ -82,12 +93,18 @@ pub(crate) fn track_rows(controller: &Controller) -> Vec<TrackRow> {
 /// Only a shrinking list (a replacement clearing it, a query
 /// change) replaces the model wholesale.
 pub(crate) fn sync_model(model: &Rc<VecModel<TrackRow>>, controller: &Controller) {
-    let rows = track_rows(controller);
     let shown = model.row_count();
-    if rows.len() > shown {
-        model.extend(rows.into_iter().skip(shown));
-    } else if rows.len() < shown {
-        model.set_vec(rows);
+    let visible = controller.visible();
+    if visible.len() > shown {
+        // Only the appended tail needs rows built; the rows
+        // already shown are unchanged.
+        model.extend(
+            visible[shown..]
+                .iter()
+                .map(|&index| track_row(controller, index)),
+        );
+    } else if visible.len() < shown {
+        model.set_vec(track_rows(controller));
     }
 }
 
