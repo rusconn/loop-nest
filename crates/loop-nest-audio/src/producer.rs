@@ -40,6 +40,9 @@ pub struct Producer {
     ended: bool,
     /// Pre-roll for the next chunk (set by `seek`).
     prime: Vec<f32>,
+    /// Source-domain samples awaiting expansion to stereo, for
+    /// non-stereo files; capacity reused across chunks.
+    scratch: Vec<f32>,
 }
 
 impl Producer {
@@ -53,6 +56,7 @@ impl Producer {
             small_next: true,
             ended: false,
             prime: Vec::new(),
+            scratch: Vec::new(),
         }
     }
 
@@ -78,7 +82,11 @@ impl Producer {
 
     pub fn seek(&mut self, target: u64, generation: u64) {
         let prime = self.feeder.seek_to(target);
-        self.prime = self.expand(prime);
+        self.prime = if self.feeder.channels() == 2 {
+            prime
+        } else {
+            self.expand(&prime)
+        };
         self.past_region_end = matches!(self.region, Some((_, Some(end)))
             if target >= end && end < self.feeder.total_frames());
         self.generation = generation;
@@ -128,7 +136,15 @@ impl Producer {
                 Some((_, Some(end))) if !self.past_region_end => want.min((end - pos) as usize),
                 _ => want,
             };
-            let (start_frame, samples) = self.feeder.take(limit);
+            // Stereo chunks move the taken buffer as is; other
+            // layouts take into the reused scratch and expand
+            // from it, so a chunk costs one allocation either way.
+            let (start_frame, samples) = if self.feeder.channels() == 2 {
+                self.feeder.take(limit)
+            } else {
+                let start = self.feeder.take_into(limit, &mut self.scratch);
+                (start, self.expand(&self.scratch))
+            };
             if samples.is_empty() {
                 // The feeder ran out: EOF (or a region end beyond
                 // EOF). Wrap to the region start — or to 0 for an
@@ -163,7 +179,7 @@ impl Producer {
             return Some(Chunk {
                 generation: self.generation,
                 start_frame,
-                samples: self.expand(samples),
+                samples,
                 prime: std::mem::take(&mut self.prime),
                 last: false,
             });
@@ -178,13 +194,15 @@ impl Producer {
         })
     }
 
-    fn expand(&self, samples: Vec<f32>) -> Vec<f32> {
+    /// Expand non-stereo samples to the stereo chunk layout:
+    /// mono duplicated, extra channels beyond the first two
+    /// dropped.
+    fn expand(&self, samples: &[f32]) -> Vec<f32> {
         match self.feeder.channels() {
             1 => samples
                 .iter()
                 .flat_map(|&sample| [sample, sample])
                 .collect(),
-            2 => samples,
             channels => samples
                 .chunks_exact(channels)
                 .flat_map(|frame| [frame[0], frame[1]])

@@ -279,7 +279,11 @@ impl Consumer {
                 self.fade_in_done = 0;
             }
             self.current = None;
-            self.segments.clear();
+            for segment in self.segments.drain(..) {
+                if self.segment_pool.len() < 8 {
+                    self.segment_pool.push(segment.samples);
+                }
+            }
             self.stage_in.clear();
             self.stage_in_pos = 0;
             self.flushing = false;
@@ -638,21 +642,19 @@ impl Consumer {
         let resampler = self.take_spare(chunk.generation, ratio);
         self.delay_frames = resampler.output_delay().saturating_sub(1);
         self.delay_discard = self.delay_frames;
+        self.stage_in.clear();
+        self.stage_in_pos = 0;
         // At the very head of a track there is no pre-roll;
         // prime with silence instead, so the resampler's
         // filter settles before the first real frame instead
         // of ringing on it.
-        let silence_prime;
-        let prime: &[f32] = if chunk.prime.is_empty() && chunk.start_frame == 0 {
-            silence_prime = vec![0.0; PRIME_FRAMES * self.channels];
-            &silence_prime
+        let prime_frames = if chunk.prime.is_empty() && chunk.start_frame == 0 {
+            self.stage_in.resize(PRIME_FRAMES * self.channels, 0.0);
+            PRIME_FRAMES
         } else {
-            &chunk.prime
+            self.stage_in.extend_from_slice(&chunk.prime);
+            chunk.prime.len() / self.channels
         };
-        let prime_frames = prime.len() / self.channels;
-        self.stage_in.clear();
-        self.stage_in_pos = 0;
-        self.stage_in.extend_from_slice(prime);
         self.reset_mapping(
             chunk.start_frame as f64 - prime_frames as f64,
             prime_frames,
