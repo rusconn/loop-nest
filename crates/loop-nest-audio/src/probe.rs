@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
@@ -7,12 +8,12 @@ use std::{
 use symphonia::core::{
     audio::Channels,
     codecs::audio::{
-        AudioCodecParameters,
+        AudioCodecId, AudioCodecParameters,
         well_known::{CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_VORBIS},
     },
     formats::{FormatOptions, FormatReader, probe::Hint},
     io::{MediaSourceStream, MediaSourceStreamOptions},
-    meta::{MetadataOptions, StandardTag},
+    meta::{MetadataOptions, RawValue, StandardTag},
 };
 use xxhash_rust::xxh64::Xxh64;
 
@@ -50,27 +51,47 @@ pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>> {
         .map_err(|e| Error::Format(e.to_string()))
 }
 
+/// The first audio track with a sample rate: its id, codec
+/// parameters and container frame count.
+fn select_audio_track(
+    format: &dyn FormatReader,
+) -> Result<(u32, &AudioCodecParameters, Option<u64>)> {
+    format
+        .tracks()
+        .iter()
+        .find_map(|t| {
+            t.codec_params
+                .as_ref()
+                .and_then(|p| p.audio())
+                .filter(|p| p.sample_rate.is_some())
+                .map(|p| (t.id, p, t.num_frames))
+        })
+        .ok_or_else(|| Error::Format("no audio track found".into()))
+}
+
 pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, ProbeInfo)> {
+    let (params, track_id, info) = probe_inner(path, true)?;
+    Ok((params.expect("params kept"), track_id, info))
+}
+
+/// Probe a track's info, cloning the codec parameters (setup
+/// header included) only when the caller will open a feeder
+/// with them.
+fn probe_inner(
+    path: &Path,
+    keep_params: bool,
+) -> Result<(Option<AudioCodecParameters>, u32, ProbeInfo)> {
     let mut format = open_format(path)?;
 
-    let (params, track_id, sample_rate, channels, mut n_frames) = {
-        let (track, audio_params) = format
-            .tracks()
-            .iter()
-            .find_map(|t| {
-                t.codec_params
-                    .as_ref()
-                    .and_then(|p| p.audio())
-                    .filter(|p| p.sample_rate.is_some())
-                    .map(|p| (t, p))
-            })
-            .ok_or_else(|| Error::Format("no audio track found".into()))?;
+    let (params, codec, track_id, sample_rate, channels, mut n_frames) = {
+        let (track_id, audio_params, num_frames) = select_audio_track(&*format)?;
         (
-            audio_params.clone(),
-            track.id,
+            keep_params.then(|| audio_params.clone()),
+            audio_params.codec,
+            track_id,
             audio_params.sample_rate.unwrap_or(0),
             audio_params.channels.as_ref().map_or(2, Channels::count),
-            track.num_frames,
+            num_frames,
         )
     };
 
@@ -90,17 +111,29 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
                     _ => {}
                 }
             }
-            let key = tag.raw.key.to_ascii_lowercase();
-            let text = tag.raw.value.to_string();
-            let text = text.trim();
-            match key.as_str() {
-                "loopstart" => loop_start = text.parse::<u64>().ok(),
-                "looplength" => loop_length = text.parse::<u64>().ok(),
-                "loopend" => loop_end = text.parse::<u64>().ok(),
-                "title" => title = non_empty(text),
-                "artist" => artist = non_empty(text),
-                "album" => album = non_empty(text),
-                _ => {}
+            // Only the keys read here have their values touched:
+            // stringifying every tag would copy large values
+            // (embedded pictures, say) just to discard them.
+            let key = &tag.raw.key;
+            let value = &tag.raw.value;
+            if key.eq_ignore_ascii_case("loopstart") {
+                loop_start = raw_u64(value);
+            } else if key.eq_ignore_ascii_case("looplength") {
+                loop_length = raw_u64(value);
+            } else if key.eq_ignore_ascii_case("loopend") {
+                loop_end = raw_u64(value);
+            } else if key.eq_ignore_ascii_case("title")
+                && let Some(text) = raw_text(value)
+            {
+                title = non_empty(text.trim());
+            } else if key.eq_ignore_ascii_case("artist")
+                && let Some(text) = raw_text(value)
+            {
+                artist = non_empty(text.trim());
+            } else if key.eq_ignore_ascii_case("album")
+                && let Some(text) = raw_text(value)
+            {
+                album = non_empty(text.trim());
             }
         }
     }
@@ -118,7 +151,7 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
     // Vorbis comments in Ogg and FLAC. Other formats loop whole
     // regardless of what their metadata claims; a WAV's loop
     // lives in its smpl chunk instead.
-    if params.codec != CODEC_ID_VORBIS && params.codec != CODEC_ID_FLAC {
+    if codec != CODEC_ID_VORBIS && codec != CODEC_ID_FLAC {
         loop_start = None;
         loop_end = None;
     }
@@ -131,7 +164,7 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
 
     // The container's frame count for AAC includes the encoder
     // priming; the edit list knows the playable span.
-    if params.codec == CODEC_ID_AAC
+    if codec == CODEC_ID_AAC
         && let Some((_, total)) = isomp4_start_and_total(path, sample_rate)
     {
         n_frames = Some(total);
@@ -140,7 +173,7 @@ pub(crate) fn probe_track(path: &Path) -> Result<(AudioCodecParameters, u32, Pro
     // Some Ogg files lack the EOS flag on their final page;
     // the demuxer then reports no frame count, but the last
     // page's granule position still carries the total.
-    if n_frames.is_none() && params.codec == CODEC_ID_VORBIS {
+    if n_frames.is_none() && codec == CODEC_ID_VORBIS {
         n_frames = File::open(path).ok().and_then(|file| {
             scan_pages(&file).ok().and_then(|pages| {
                 pages
@@ -180,6 +213,28 @@ fn non_empty(text: &str) -> Option<String> {
     }
 }
 
+/// A raw tag value as text, borrowing the string case. Binary
+/// values have no text form worth keeping (their `Display` is a
+/// hex dump), so they read as absent.
+fn raw_text(value: &RawValue) -> Option<Cow<'_, str>> {
+    match value {
+        RawValue::String(text) => Some(Cow::Borrowed(text)),
+        RawValue::Binary(_) => None,
+        _ => Some(Cow::Owned(value.to_string())),
+    }
+}
+
+/// A raw tag value as a frame count, for the loop tags.
+fn raw_u64(value: &RawValue) -> Option<u64> {
+    match value {
+        RawValue::UnsignedInt(v) => Some(*v),
+        RawValue::SignedInt(v) => u64::try_from(*v).ok(),
+        RawValue::String(text) => text.trim().parse().ok(),
+        RawValue::Binary(_) => None,
+        _ => value.to_string().trim().parse().ok(),
+    }
+}
+
 /// Probe a file's duration, format and loop tags without decoding it.
 ///
 /// # Errors
@@ -187,7 +242,7 @@ fn non_empty(text: &str) -> Option<String> {
 /// Returns [`Error::Io`] if the file cannot be read and
 /// [`Error::Format`] if no supported audio track is found.
 pub fn probe_file(path: &Path) -> Result<ProbeInfo> {
-    probe_track(path).map(|(_, _, info)| info)
+    probe_inner(path, false).map(|(_, _, info)| info)
 }
 
 /// A track's persistent identity: the xxHash64 of its audio packets only, as
@@ -202,8 +257,14 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo> {
 /// Returns [`Error::Io`] if the file cannot be read and
 /// [`Error::Format`] if it contains no audio packets.
 pub fn fingerprint(path: &Path) -> Result<String> {
-    let (params, track_id, _info) = probe_track(path)?;
-    if params.codec == CODEC_ID_VORBIS {
+    // Only the codec and track id are needed, so this skips the
+    // metadata scan and the parameter clone a full probe does.
+    let (codec, track_id): (AudioCodecId, u32) = {
+        let format = open_format(path)?;
+        let (track_id, params, _) = select_audio_track(&*format)?;
+        (params.codec, track_id)
+    };
+    if codec == CODEC_ID_VORBIS {
         fingerprint_ogg(path)
     } else {
         fingerprint_demux(path, track_id)
@@ -499,5 +560,20 @@ mod tests {
     fn non_wav_is_none() {
         let path = write_temp("loop-nest-not-wav.bin", b"fLaC....");
         assert_eq!(wav_smpl_loop(&path), None);
+    }
+
+    #[test]
+    fn raw_values_read_without_stringifying_binary() {
+        use std::sync::Arc;
+
+        let text = RawValue::String(Arc::new(" 123 ".to_owned()));
+        assert_eq!(raw_u64(&text), Some(123));
+        assert_eq!(raw_text(&text).as_deref(), Some(" 123 "));
+        assert_eq!(raw_u64(&RawValue::UnsignedInt(45)), Some(45));
+        assert_eq!(raw_u64(&RawValue::SignedInt(45)), Some(45));
+        assert_eq!(raw_u64(&RawValue::SignedInt(-1)), None);
+        let binary = RawValue::Binary(Arc::new(Box::from(&[0xffu8; 64][..])));
+        assert_eq!(raw_u64(&binary), None);
+        assert_eq!(raw_text(&binary), None);
     }
 }
