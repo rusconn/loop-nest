@@ -266,9 +266,89 @@ pub fn fingerprint(path: &Path) -> Result<String> {
     };
     if codec == CODEC_ID_VORBIS {
         fingerprint_ogg(path)
+    } else if codec == CODEC_ID_FLAC
+        && let Some(fingerprint) = fingerprint_flac(path)
+    {
+        Ok(fingerprint)
     } else {
         fingerprint_demux(path, track_id)
     }
+}
+
+/// Fingerprint a native FLAC file by hashing its frame region
+/// directly: every metadata block precedes the first frame, so
+/// the bytes from there to EOF are exactly the packet sequence
+/// the demuxer would return, without its per-packet buffer
+/// churn and resync scans. `None` for anything that is not a
+/// plain native FLAC stream (Ogg container, prepended or
+/// appended tags, malformed headers), leaving those to the
+/// demuxer path.
+fn fingerprint_flac(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut magic = [0u8; 4];
+    file.read_exact(&mut magic).ok()?;
+    if &magic != b"fLaC" {
+        return None;
+    }
+    // Skip the metadata blocks to the first frame.
+    let mut pos = 4u64;
+    loop {
+        let mut header = [0u8; 4];
+        file.read_exact(&mut header).ok()?;
+        let last = header[0] & 0x80 != 0;
+        let block_type = header[0] & 0x7f;
+        let block_len = u64::from(u32::from_be_bytes([0, header[1], header[2], header[3]]));
+        // STREAMINFO (34 bytes) must come first; type 127 is
+        // invalid.
+        if (pos == 4 && (block_type != 0 || block_len != 34)) || block_type == 127 {
+            return None;
+        }
+        pos += 4 + block_len;
+        if pos >= len {
+            return None;
+        }
+        if last {
+            break;
+        }
+        file.seek(SeekFrom::Start(pos)).ok()?;
+    }
+    // The frame region must start with a frame sync, and must
+    // not carry an appended tag the demuxer would treat
+    // differently.
+    file.seek(SeekFrom::Start(pos)).ok()?;
+    let mut sync = [0u8; 2];
+    file.read_exact(&mut sync).ok()?;
+    if sync[0] != 0xff || sync[1] & 0xfc != 0xf8 {
+        return None;
+    }
+    if len >= 128 {
+        file.seek(SeekFrom::Start(len - 128)).ok()?;
+        let mut tag = [0u8; 3];
+        file.read_exact(&mut tag).ok()?;
+        if &tag == b"TAG" {
+            return None;
+        }
+    }
+    if len >= 32 {
+        file.seek(SeekFrom::Start(len - 32)).ok()?;
+        let mut tag = [0u8; 8];
+        file.read_exact(&mut tag).ok()?;
+        if &tag == b"APETAGEX" {
+            return None;
+        }
+    }
+    file.seek(SeekFrom::Start(pos)).ok()?;
+    let mut hasher = Xxh64::new(0);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Some(format!("{:016x}", hasher.digest()))
 }
 
 fn fingerprint_ogg(path: &Path) -> Result<String> {
@@ -560,6 +640,38 @@ mod tests {
     fn non_wav_is_none() {
         let path = write_temp("loop-nest-not-wav.bin", b"fLaC....");
         assert_eq!(wav_smpl_loop(&path), None);
+    }
+
+    #[test]
+    fn flac_fingerprint_hashes_the_frame_region_only() {
+        fn flac(comment: &[u8], frames: &[u8]) -> Vec<u8> {
+            let mut bytes = b"fLaC".to_vec();
+            bytes.extend_from_slice(&[0x00, 0, 0, 34]);
+            bytes.extend_from_slice(&[0u8; 34]);
+            bytes.push(0x84);
+            bytes.extend_from_slice(&u32::try_from(comment.len()).unwrap().to_be_bytes()[1..]);
+            bytes.extend_from_slice(comment);
+            bytes.extend_from_slice(frames);
+            bytes
+        }
+        let frames: &[u8] = &[0xff, 0xf8, 1, 2, 3, 4, 5];
+        let mut hasher = Xxh64::new(0);
+        hasher.update(frames);
+        let expected = format!("{:016x}", hasher.digest());
+
+        let path = write_temp("loop-nest-fp.flac", &flac(b"title=a", frames));
+        assert_eq!(fingerprint_flac(&path), Some(expected.clone()));
+        // Retagging changes only the metadata blocks.
+        let path = write_temp("loop-nest-fp-retagged.flac", &flac(b"title=longer", frames));
+        assert_eq!(fingerprint_flac(&path), Some(expected));
+        // Appended tags and non-FLAC files fall back.
+        let mut tagged = flac(b"", frames);
+        tagged.extend_from_slice(b"TAG");
+        tagged.extend_from_slice(&[0u8; 125]);
+        let path = write_temp("loop-nest-fp-tagged.flac", &tagged);
+        assert_eq!(fingerprint_flac(&path), None);
+        let path = write_temp("loop-nest-fp-not.flac", b"OggS....");
+        assert_eq!(fingerprint_flac(&path), None);
     }
 
     #[test]
