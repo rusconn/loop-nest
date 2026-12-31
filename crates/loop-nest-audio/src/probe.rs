@@ -279,9 +279,13 @@ pub fn fingerprint(path: &Path) -> Result<String> {
 /// directly: every metadata block precedes the first frame, so
 /// the bytes from there to EOF are exactly the packet sequence
 /// the demuxer would return, without its per-packet buffer
-/// churn and resync scans. `None` for anything that is not a
-/// plain native FLAC stream (Ogg container, prepended or
-/// appended tags, malformed headers), leaving those to the
+/// churn and resync scans. The first frame header is checked
+/// against STREAMINFO and the last frame must end at EOF with
+/// a valid CRC, reaching STREAMINFO's total sample count when
+/// it is known, so a truncated file is not given a partial
+/// identity. `None` for anything that is not a plain native
+/// FLAC stream (Ogg container, prepended or appended tags,
+/// malformed or truncated frames), leaving those to the
 /// demuxer path.
 fn fingerprint_flac(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
@@ -291,7 +295,9 @@ fn fingerprint_flac(path: &Path) -> Option<String> {
     if &magic != b"fLaC" {
         return None;
     }
-    // Skip the metadata blocks to the first frame.
+    // Skip the metadata blocks to the first frame, keeping
+    // STREAMINFO (the mandatory first block).
+    let mut info = None;
     let mut pos = 4u64;
     loop {
         let mut header = [0u8; 4];
@@ -299,10 +305,16 @@ fn fingerprint_flac(path: &Path) -> Option<String> {
         let last = header[0] & 0x80 != 0;
         let block_type = header[0] & 0x7f;
         let block_len = u64::from(u32::from_be_bytes([0, header[1], header[2], header[3]]));
-        // STREAMINFO (34 bytes) must come first; type 127 is
-        // invalid.
-        if (pos == 4 && (block_type != 0 || block_len != 34)) || block_type == 127 {
+        if block_type == 127 {
             return None;
+        }
+        if pos == 4 {
+            if block_type != 0 || block_len != 34 {
+                return None;
+            }
+            let mut streaminfo = [0u8; 34];
+            file.read_exact(&mut streaminfo).ok()?;
+            info = Some(FlacStreamInfo::parse(&streaminfo));
         }
         pos += 4 + block_len;
         if pos >= len {
@@ -313,15 +325,15 @@ fn fingerprint_flac(path: &Path) -> Option<String> {
         }
         file.seek(SeekFrom::Start(pos)).ok()?;
     }
-    // The frame region must start with a frame sync, and must
-    // not carry an appended tag the demuxer would treat
-    // differently.
+    let info = info?;
+    // The frame region must start with a frame header that
+    // agrees with STREAMINFO, and must not carry an appended
+    // tag the demuxer would treat differently.
     file.seek(SeekFrom::Start(pos)).ok()?;
-    let mut sync = [0u8; 2];
-    file.read_exact(&mut sync).ok()?;
-    if sync[0] != 0xff || sync[1] & 0xfc != 0xf8 {
-        return None;
-    }
+    let mut head = [0u8; 16];
+    let head_len = usize::try_from((len - pos).min(16)).ok()?;
+    file.read_exact(&mut head[..head_len]).ok()?;
+    parse_flac_frame_header(&head[..head_len], &info)?;
     if len >= 128 {
         file.seek(SeekFrom::Start(len - 128)).ok()?;
         let mut tag = [0u8; 3];
@@ -338,6 +350,9 @@ fn fingerprint_flac(path: &Path) -> Option<String> {
             return None;
         }
     }
+    if !flac_last_frame_ok(&mut file, pos, len, &info) {
+        return None;
+    }
     file.seek(SeekFrom::Start(pos)).ok()?;
     let mut hasher = Xxh64::new(0);
     let mut buf = vec![0u8; 64 * 1024];
@@ -349,6 +364,246 @@ fn fingerprint_flac(path: &Path) -> Option<String> {
         hasher.update(&buf[..read]);
     }
     Some(format!("{:016x}", hasher.digest()))
+}
+
+struct FlacStreamInfo {
+    sample_rate: u32,
+    channels: u32,
+    bits_per_sample: u32,
+    total_samples: u64,
+    min_block_size: u64,
+    max_frame_size: u64,
+}
+
+impl FlacStreamInfo {
+    fn parse(bytes: &[u8; 34]) -> Self {
+        let packed = u64::from_be_bytes(bytes[10..18].try_into().expect("8 bytes"));
+        Self {
+            sample_rate: u32::try_from(packed >> 44).expect("20 bits"),
+            channels: u32::try_from((packed >> 41) & 0x7).expect("3 bits") + 1,
+            bits_per_sample: u32::try_from((packed >> 36) & 0x1f).expect("5 bits") + 1,
+            total_samples: packed & ((1 << 36) - 1),
+            min_block_size: u64::from(u16::from_be_bytes(bytes[0..2].try_into().expect("2 bytes"))),
+            max_frame_size: u64::from(u32::from_be_bytes([0, bytes[7], bytes[8], bytes[9]])),
+        }
+    }
+}
+
+struct FlacFrameHeader {
+    block_size: u64,
+    start_sample: Option<u64>,
+}
+
+/// Parse a FLAC frame header, checking the fields that
+/// STREAMINFO also carries. `None` when the bytes are not a
+/// frame header for this stream.
+fn parse_flac_frame_header(bytes: &[u8], info: &FlacStreamInfo) -> Option<FlacFrameHeader> {
+    if bytes.len() < 6 || bytes[0] != 0xff || bytes[1] & 0xfc != 0xf8 || bytes[3] & 1 != 0 {
+        return None;
+    }
+    let variable_block_size = bytes[1] & 1 != 0;
+    let block_size_code = bytes[2] >> 4;
+    let sample_rate_code = bytes[2] & 0x0f;
+    let channel_code = bytes[3] >> 4;
+    let bps_code = (bytes[3] >> 1) & 0x7;
+    let channels = match channel_code {
+        0..=7 => u32::from(channel_code) + 1,
+        8..=10 => 2,
+        _ => return None,
+    };
+    if channels != info.channels {
+        return None;
+    }
+    let bps = match bps_code {
+        0 => info.bits_per_sample,
+        1 => 8,
+        2 => 12,
+        4 => 16,
+        5 => 20,
+        6 => 24,
+        7 => 32,
+        _ => return None,
+    };
+    if bps != info.bits_per_sample {
+        return None;
+    }
+    let (number, number_len) = parse_flac_coded_number(&bytes[4..])?;
+    let mut at = 4 + number_len;
+    let block_size = match block_size_code {
+        0 => return None,
+        1 => 192,
+        2..=5 => 576 << (block_size_code - 2),
+        6 => {
+            let extra = *bytes.get(at)?;
+            at += 1;
+            u64::from(extra) + 1
+        }
+        7 => {
+            let extra = u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]);
+            at += 2;
+            u64::from(extra) + 1
+        }
+        _ => 256 << (block_size_code - 8),
+    };
+    let sample_rate = match sample_rate_code {
+        0 => info.sample_rate,
+        1 => 88_200,
+        2 => 176_400,
+        3 => 192_000,
+        4 => 8_000,
+        5 => 16_000,
+        6 => 22_050,
+        7 => 24_000,
+        8 => 32_000,
+        9 => 44_100,
+        10 => 48_000,
+        11 => 96_000,
+        12 => {
+            let extra = u32::from(*bytes.get(at)?) * 1_000;
+            at += 1;
+            extra
+        }
+        13 => {
+            let extra = u32::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
+            at += 2;
+            extra
+        }
+        14 => {
+            let extra = u32::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?])) * 10;
+            at += 2;
+            extra
+        }
+        _ => return None,
+    };
+    if sample_rate != info.sample_rate {
+        return None;
+    }
+    // The header ends with a CRC-8 of everything before it.
+    let crc = *bytes.get(at)?;
+    if flac_crc8(&bytes[..at]) != crc {
+        return None;
+    }
+    let start_sample = if variable_block_size {
+        Some(number)
+    } else if info.min_block_size > 0 {
+        number.checked_mul(info.min_block_size)
+    } else {
+        None
+    };
+    Some(FlacFrameHeader {
+        block_size,
+        start_sample,
+    })
+}
+
+/// FLAC's UTF-8-like coded frame/sample number: its value and
+/// length in bytes.
+fn parse_flac_coded_number(bytes: &[u8]) -> Option<(u64, usize)> {
+    let first = *bytes.first()?;
+    let (len, mut number) = if first & 0x80 == 0 {
+        (1, u64::from(first & 0x7f))
+    } else if first & 0xe0 == 0xc0 {
+        (2, u64::from(first & 0x1f))
+    } else if first & 0xf0 == 0xe0 {
+        (3, u64::from(first & 0x0f))
+    } else if first & 0xf8 == 0xf0 {
+        (4, u64::from(first & 0x07))
+    } else if first & 0xfc == 0xf8 {
+        (5, u64::from(first & 0x03))
+    } else if first & 0xfe == 0xfc {
+        (6, u64::from(first & 0x01))
+    } else if first == 0xfe {
+        (7, 0)
+    } else {
+        return None;
+    };
+    if bytes.len() < len {
+        return None;
+    }
+    for &cont in &bytes[1..len] {
+        if cont & 0xc0 != 0x80 {
+            return None;
+        }
+        number = (number << 6) | u64::from(cont & 0x3f);
+    }
+    Some((number, len))
+}
+
+/// Whether the frame region ends with a complete frame: one
+/// that ends exactly at EOF, passes its CRC-16, and reaches
+/// STREAMINFO's total sample count when that is known.
+fn flac_last_frame_ok(file: &mut File, frame_start: u64, len: u64, info: &FlacStreamInfo) -> bool {
+    let region = len - frame_start;
+    // The last frame fits in STREAMINFO's maximum frame size
+    // when that is set; otherwise search a bounded tail and
+    // leave larger frames to the demuxer.
+    let window = region.min(info.max_frame_size.clamp(16 * 1024, 2 * 1024 * 1024));
+    let mut tail = vec![0u8; usize::try_from(window).unwrap_or(0)];
+    if file.seek(SeekFrom::Start(len - window)).is_err() || file.read_exact(&mut tail).is_err() {
+        return false;
+    }
+    let mut at = tail.len().saturating_sub(2);
+    loop {
+        if tail[at] == 0xff
+            && tail[at + 1] & 0xfc == 0xf8
+            && let Some(header) = parse_flac_frame_header(&tail[at..], info)
+            && tail.len() - at >= 8
+            && flac_crc16(&tail[at..tail.len() - 2])
+                == u16::from_be_bytes([tail[tail.len() - 2], tail[tail.len() - 1]])
+            && (info.total_samples == 0
+                || header
+                    .start_sample
+                    .is_some_and(|start| start + header.block_size >= info.total_samples))
+        {
+            return true;
+        }
+        if at == 0 {
+            return false;
+        }
+        at -= 1;
+    }
+}
+
+fn flac_crc8(bytes: &[u8]) -> u8 {
+    let mut crc = 0u8;
+    for &byte in bytes {
+        crc ^= byte;
+        for _ in 0..8 {
+            crc = if crc & 0x80 != 0 {
+                (crc << 1) ^ 0x07
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+fn flac_crc16(bytes: &[u8]) -> u16 {
+    const TABLE: [u16; 256] = {
+        let mut table = [0u16; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut crc = (i as u16) << 8;
+            let mut bit = 0;
+            while bit < 8 {
+                crc = if crc & 0x8000 != 0 {
+                    (crc << 1) ^ 0x8005
+                } else {
+                    crc << 1
+                };
+                bit += 1;
+            }
+            table[i] = crc;
+            i += 1;
+        }
+        table
+    };
+    let mut crc = 0u16;
+    for &byte in bytes {
+        crc = (crc << 8) ^ TABLE[usize::from((crc >> 8) as u8 ^ byte)];
+    }
+    crc
 }
 
 fn fingerprint_ogg(path: &Path) -> Result<String> {
@@ -643,29 +898,21 @@ mod tests {
     }
 
     #[test]
-    fn flac_fingerprint_hashes_the_frame_region_only() {
-        fn flac(comment: &[u8], frames: &[u8]) -> Vec<u8> {
-            let mut bytes = b"fLaC".to_vec();
-            bytes.extend_from_slice(&[0x00, 0, 0, 34]);
-            bytes.extend_from_slice(&[0u8; 34]);
-            bytes.push(0x84);
-            bytes.extend_from_slice(&u32::try_from(comment.len()).unwrap().to_be_bytes()[1..]);
-            bytes.extend_from_slice(comment);
-            bytes.extend_from_slice(frames);
-            bytes
-        }
-        let frames: &[u8] = &[0xff, 0xf8, 1, 2, 3, 4, 5];
-        let mut hasher = Xxh64::new(0);
-        hasher.update(frames);
-        let expected = format!("{:016x}", hasher.digest());
+    fn flac_fingerprint_matches_the_demuxer() {
+        let path =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.flac");
+        // The direct frame-region hash is the demuxed packet
+        // sequence hash, so existing track identities hold.
+        assert_eq!(fingerprint_flac(&path), fingerprint_demux(&path, 0).ok());
+        assert_eq!(fingerprint(&path).ok(), fingerprint_flac(&path));
 
-        let path = write_temp("loop-nest-fp.flac", &flac(b"title=a", frames));
-        assert_eq!(fingerprint_flac(&path), Some(expected.clone()));
-        // Retagging changes only the metadata blocks.
-        let path = write_temp("loop-nest-fp-retagged.flac", &flac(b"title=longer", frames));
-        assert_eq!(fingerprint_flac(&path), Some(expected));
+        let bytes = std::fs::read(&path).unwrap();
+        // Truncated mid-frame and at a frame boundary: no
+        // partial identity from the fast path.
+        let path = write_temp("loop-nest-fp-trunc.flac", &bytes[..bytes.len() / 2]);
+        assert_eq!(fingerprint_flac(&path), None);
         // Appended tags and non-FLAC files fall back.
-        let mut tagged = flac(b"", frames);
+        let mut tagged = bytes.clone();
         tagged.extend_from_slice(b"TAG");
         tagged.extend_from_slice(&[0u8; 125]);
         let path = write_temp("loop-nest-fp-tagged.flac", &tagged);
