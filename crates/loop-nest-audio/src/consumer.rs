@@ -224,7 +224,7 @@ impl Consumer {
             stage_in: Vec::new(),
             stage_in_pos: 0,
             segments: VecDeque::new(),
-            segment_pool: Vec::new(),
+            segment_pool: Vec::with_capacity(8),
             scratch_in: Vec::new(),
             scratch_out: Vec::new(),
             prime_discard: 0,

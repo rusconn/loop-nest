@@ -25,6 +25,10 @@ const HANDAKUTEN: &str = "ハヒフヘホ";
 pub fn filter_into(tracks: &[Track], query: &str, out: &mut Vec<usize>) {
     let terms = terms(query);
     out.clear();
+    if terms.is_empty() {
+        out.extend(0..tracks.len());
+        return;
+    }
     // The normalized fields, reused across tracks so filtering
     // allocates nothing per track once they have grown.
     let mut fields: [String; 6] = Default::default();
