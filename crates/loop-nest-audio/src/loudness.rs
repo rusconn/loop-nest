@@ -50,11 +50,12 @@ pub fn measure_loudness_cancellable(path: &Path, cancel: &AtomicBool) -> Result<
 
     let mut peak = 0f32;
     let mut frames = 0u64;
+    let mut samples = Vec::new();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(crate::Error::Cancelled);
         }
-        let (start, samples) = feeder.take(8192);
+        let start = feeder.take_into(8192, &mut samples);
         if samples.is_empty() {
             break;
         }

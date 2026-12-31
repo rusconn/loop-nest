@@ -293,9 +293,19 @@ impl DemuxFeeder {
     /// Take up to `max` frames from the feed. Returns the stream
     /// position of the first frame and the interleaved samples.
     pub fn take(&mut self, max: usize) -> (u64, Vec<f32>) {
+        let mut samples = Vec::new();
+        let start = self.take_into(max, &mut samples);
+        (start, samples)
+    }
+
+    /// Like `take`, into a caller-owned buffer whose capacity is
+    /// reused across calls. Returns the stream position of the
+    /// first frame.
+    pub fn take_into(&mut self, max: usize, out: &mut Vec<f32>) -> u64 {
         self.fill(max);
         let start = self.frame_pos();
-        (start, self.pending.take(max))
+        self.pending.take_into(max, out);
+        start
     }
 
     #[must_use]

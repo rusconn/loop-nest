@@ -62,17 +62,18 @@ impl PendingBuffer {
         }
     }
 
-    /// Take up to `max` frames from the head.
-    pub(crate) fn take(&mut self, max: usize) -> Vec<f32> {
+    /// Take up to `max` frames from the head into a caller-owned
+    /// buffer whose capacity is reused across calls.
+    pub(crate) fn take_into(&mut self, max: usize, out: &mut Vec<f32>) {
         let n = max.min(self.frames());
-        let samples: Vec<f32> = self.samples[self.pos..self.pos + n * self.channels].to_vec();
+        out.clear();
+        out.extend_from_slice(&self.samples[self.pos..self.pos + n * self.channels]);
         self.pos += n * self.channels;
         if self.pos >= self.samples.len() {
             self.clear();
         } else if self.pos > 1 << 20 {
             self.compact();
         }
-        samples
     }
 }
 
@@ -84,4 +85,24 @@ pub(crate) fn prime_tail(mut discarded: Vec<f32>, channels: usize) -> Vec<f32> {
         discarded.drain(..discarded.len() - cap);
     }
     discarded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_into_reuses_the_callers_buffer() {
+        let mut pending = PendingBuffer::new(2);
+        pending
+            .samples_mut()
+            .extend_from_slice(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let mut out = Vec::new();
+        pending.take_into(2, &mut out);
+        assert_eq!(out, [1.0, 2.0, 3.0, 4.0]);
+        let ptr = out.as_ptr();
+        pending.take_into(2, &mut out);
+        assert_eq!(out, [5.0, 6.0]);
+        assert_eq!(out.as_ptr(), ptr);
+    }
 }
