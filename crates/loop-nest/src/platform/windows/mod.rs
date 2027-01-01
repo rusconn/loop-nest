@@ -6,6 +6,12 @@ pub(crate) mod media;
 /// so each name is the one its platform ships by default.
 pub(crate) const UI_FONT_FAMILY: &str = "Consolas";
 
+/// The frameless window's shape: edge resizing comes from
+/// the in-window resize border, and DWM rounds the corners
+/// itself, so the drawn background stays square.
+pub(crate) const RESIZE_BORDER: f32 = 6.0;
+pub(crate) const CORNER_RADIUS: f32 = 0.0;
+
 const APP_USER_MODEL_ID: &str = "io.github.rusconn.loop-nest";
 
 pub(crate) fn prepare() {
@@ -216,7 +222,9 @@ fn ensure_start_menu_shortcut() {
 }
 
 pub(crate) fn dress_window(window: &slint::Window) {
-    set_caption_colors(window);
+    set_border_color(window);
+    set_corner_preference(window);
+    extend_frame(window);
     set_window_icons(window);
 }
 
@@ -237,11 +245,11 @@ pub(crate) fn hwnd(window: &slint::Window) -> Option<*mut std::ffi::c_void> {
         .flatten()
 }
 
-/// Paint the title bar the app's background color (Windows 11
-/// caption colors), instead of the system dark gray-blue the
-/// dark theme alone gives. Older Windows rejects the
-/// attributes and keeps the immersive dark title bar.
-fn set_caption_colors(window: &slint::Window) {
+/// Paint the frameless window's border the app's background
+/// color (a Windows 11 DWM attribute), instead of the system
+/// accent the dark theme alone gives. Older Windows rejects
+/// the attribute and keeps its own border.
+fn set_border_color(window: &slint::Window) {
     use std::ffi::c_void;
 
     #[link(name = "dwmapi")]
@@ -257,17 +265,74 @@ fn set_caption_colors(window: &slint::Window) {
     let Some(hwnd) = hwnd(window) else {
         return;
     };
-    // DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
-    // as COLORREFs (0x00BBGGRR; the grays read the same either
-    // way).
-    for (attribute, color) in [(34, 0x0020_2020_u32), (35, 0x0020_2020), (36, 0x00EE_EEEE)] {
-        unsafe {
-            DwmSetWindowAttribute(hwnd, attribute, (&raw const color).cast(), 4);
-        }
+    // DWMWA_BORDER_COLOR, as a COLORREF (0x00BBGGRR; the gray
+    // reads the same either way).
+    let color = 0x0020_2020_u32;
+    unsafe {
+        DwmSetWindowAttribute(hwnd, 34, (&raw const color).cast(), 4);
     }
 }
 
-/// Set the title bar, taskbar, and task manager icons from
+/// Ask DWM for rounded corners (a Windows 11 attribute);
+/// an undecorated window is square without it. Older
+/// Windows rejects the attribute and stays square.
+fn set_corner_preference(window: &slint::Window) {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attribute: u32,
+            value: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND.
+    let preference = 2_u32;
+    unsafe {
+        DwmSetWindowAttribute(hwnd, 33, (&raw const preference).cast(), 4);
+    }
+}
+
+/// Extend DWM's frame a pixel into the client area: a
+/// frameless window otherwise has no frame for DWM to
+/// hang its shadow on, and casts none.
+fn extend_frame(window: &slint::Window) {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct Margins {
+        left: i32,
+        right: i32,
+        top: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmExtendFrameIntoClientArea(hwnd: *mut c_void, margins: *const Margins) -> i32;
+    }
+
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    let margins = Margins {
+        left: 1,
+        right: 1,
+        top: 1,
+        bottom: 1,
+    };
+    unsafe {
+        DwmExtendFrameIntoClientArea(hwnd, &raw const margins);
+    }
+}
+
+/// Set the taskbar and task manager icons from
 /// the icon embedded in the executable. winit registers its
 /// window class without an icon, so without this the window
 /// gets the default application icon; the runtime-set Slint
@@ -301,7 +366,7 @@ fn set_window_icons(window: &slint::Window) {
     // The icon resource winresource embeds (ID 1), at the
     // system's small and big icon sizes, so each surface gets
     // the matching image from the .ico instead of a scaled
-    // one. ICON_SMALL goes to the title bar, ICON_BIG to the
+    // one. ICON_SMALL goes to Alt-Tab, ICON_BIG to the
     // taskbar and task manager.
     for (which, cx, cy) in [(0_usize, 49, 50), (1, 11, 12)] {
         unsafe {

@@ -9,7 +9,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use loop_nest_app::Controller;
 use loop_nest_store::WindowGeometry;
 
-use crate::AppWindow;
+use crate::{Actions, AppWindow};
 
 // Restores the saved window geometry and saves the final one
 // when the window closes (the periodic sync saves it too, so a
@@ -24,10 +24,14 @@ pub(crate) fn wire_window_geometry(
     // and only then quit. The window stays up for those
     // tens of milliseconds, which reads as instant.
     let close_timer = Rc::new(Timer::default());
-    window.window().on_close_requested({
+    // One close path for the OS close request and the quit
+    // shortcut (the window has no close button): the
+    // shortcut cannot just hide the window, so it quits
+    // the event loop outright when nothing is playing.
+    let close = {
         let controller = controller.clone();
         let weak = window.as_weak();
-        move || {
+        Rc::new(move |quit: bool| {
             if let Some(window) = weak.upgrade() {
                 controller
                     .borrow_mut()
@@ -40,7 +44,30 @@ pub(crate) fn wire_window_geometry(
                 });
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
+            if quit {
+                let _ = slint::quit_event_loop();
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
             slint::CloseRequestResponse::HideWindow
+        })
+    };
+    window.window().on_close_requested({
+        let close = close.clone();
+        move || close(false)
+    });
+    window.global::<Actions>().on_quit(move || {
+        close(true);
+    });
+    window.global::<Actions>().on_start_window_move({
+        let weak = window.as_weak();
+        move || {
+            use slint::winit_030::WinitWindowAccessor;
+
+            if let Some(window) = weak.upgrade() {
+                window.window().with_winit_window(|winit_window| {
+                    let _ = winit_window.drag_window();
+                });
+            }
         }
     });
 
@@ -58,12 +85,11 @@ pub(crate) fn wire_window_geometry(
     // The position must be set once the window exists: before
     // that it follows the creation attributes, whose macOS
     // convention is the content area's corner rather than the
-    // frame's, so every launch would shift the window up by the
-    // title bar's height. Two triggers race to place it, both
-    // before the first frame is presented: the rendering
-    // notifier, and the winit event filter (see main's wire_drop)
-    // — the software renderer never calls the notifier, so it
-    // relies on the filter alone.
+    // frame's the saved geometry uses. Two triggers race to
+    // place it, both before the first frame is presented:
+    // the rendering notifier, and the winit event filter
+    // (see main's wire_drop) — the software renderer never
+    // calls the notifier, so it relies on the filter alone.
     let weak = window.as_weak();
     let pending = restorer.pending.clone();
     let notifier = move |state: slint::RenderingState, _: &slint::GraphicsAPI<'_>| {

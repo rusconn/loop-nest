@@ -19,11 +19,27 @@ export component AppWindow inherits Window {
     default-font-family: root.ui-font-family;
     default-font-weight: root.ui-font-weight;
     default-font-size: root.ui-font-size;
-    background: Palette.background;
-    min-width: 300px;
-    min-height: 340px;
-    preferred-width: 300px;
-    preferred-height: 340px;
+    // The window itself stays transparent; the rounded
+    // rectangle below paints the background, so the corners
+    // can be cut where the platform composites alpha.
+    background: transparent;
+    // No native title bar on any platform: the window
+    // buttons go with it (quitting is Cmd/Ctrl+Q, hiding is
+    // the OS's own shortcut) and the toolbar's empty areas
+    // drag the window. Edge resizing is native on macOS
+    // (resize-border 0 there); elsewhere the border below
+    // provides it. Rust sets both per platform.
+    no-frame: true;
+    resize-border-width: root.resize-border;
+    in property <length> resize-border: 6px;
+    in property <length> corner-radius: 0px;
+    min-width: 284px;
+    // Toolbar (52px) + track list (234px) + player area
+    // (58px); the list keeps its height when the outer
+    // margins grow.
+    min-height: 344px;
+    preferred-width: 284px;
+    preferred-height: 344px;
     max-width: 480px;
     forward-focus: key-scope;
 
@@ -119,6 +135,13 @@ export component AppWindow inherits Window {
         key-scope.focus();
     }
 
+    Rectangle {
+        background: Palette.background;
+        border-radius: root.corner-radius;
+        border-width: root.corner-radius > 0px ? 0.5px : 0px;
+        border-color: Palette.window-border;
+    }
+
     key-scope := ShortcutKeys {
         has-track: root.has-track;
         suspend: root.search-field-focused;
@@ -171,7 +194,7 @@ export component AppWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 padding-top: 6px;
-                padding-bottom: 10px;
+                padding-bottom: 12px;
 
                 player := PlayerPill {
                     icon-line: root.icon-line;
@@ -214,12 +237,23 @@ export component AppWindow inherits Window {
         width: parent.width - 32px;
         // Above the player pill and its margins (and the
         // seek bubble, which reaches into the pill).
-        y: parent.height - self.height - 66px;
+        y: parent.height - self.height - 68px;
         text: root.notice;
         shown: root.notice-visible;
         dismissed => { root.dismiss-notice(); }
         hover-changed(hovered) => { root.notice-hover-changed(hovered); }
     }
 
-    if root.drop-hover: DropOverlay { }
+    if root.drop-hover: DropOverlay {
+        border-radius: root.corner-radius;
+    }
+
+    // The window outline again, above the content: the
+    // track list runs edge to edge, so its hover highlight
+    // would otherwise paint over the border drawn below.
+    Rectangle {
+        border-radius: root.corner-radius;
+        border-width: root.corner-radius > 0px ? 0.5px : 0px;
+        border-color: Palette.window-border;
+    }
 }

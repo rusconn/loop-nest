@@ -13,7 +13,7 @@ export component RoundButton inherits Rectangle {
 
     Image {
         source: root.icon;
-        colorize: Palette.foreground;
+        colorize: touch.has-hover ? Palette.foreground : Palette.island-foreground;
         width: root.icon-size;
         height: root.icon-size;
         x: (parent.width - self.width) / 2;
@@ -43,7 +43,7 @@ export component IconButton inherits Rectangle {
 
     Image {
         source: root.icon;
-        colorize: Palette.foreground;
+        colorize: touch.has-hover ? Palette.foreground : Palette.island-foreground;
         width: root.icon-size;
         height: root.icon-size;
         x: (parent.width - self.width) / 2;
@@ -92,7 +92,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 10px;
         border-radius: self.height / 2;
-        background: Palette.accent-strong;
+        background: touch.has-hover ? Palette.accent-strong-full : Palette.accent-strong;
         opacity: 0.35;
     }
 
@@ -102,7 +102,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: Palette.border;
+        background: touch.has-hover ? Palette.border : Palette.island-border;
     }
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
@@ -111,7 +111,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: Palette.accent-strong;
+        background: touch.has-hover ? Palette.accent-strong-full : Palette.accent-strong;
     }
 
     Rectangle {
@@ -120,7 +120,7 @@ export component SeekBar inherits Rectangle {
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
-        background: Palette.foreground;
+        background: touch.has-hover ? Palette.foreground : Palette.island-foreground;
     }
 
     Rectangle {
@@ -129,7 +129,7 @@ export component SeekBar inherits Rectangle {
         width: 12px;
         height: 12px;
         border-radius: self.width / 2;
-        background: Palette.foreground;
+        background: touch.has-hover ? Palette.foreground : Palette.island-foreground;
         visible: root.seeking || touch.has-hover;
     }
 
@@ -332,6 +332,14 @@ export component ShortcutKeys inherits FocusScope {
         }
         if event.text == "O" && event.modifiers.control && event.modifiers.shift {
             Actions.add-files();
+            return accept;
+        }
+        // Quitting likewise: with no window buttons, this
+        // is the close path on every platform, so it works
+        // while suspended and with nothing loaded too.
+        if event.text == "q" && event.modifiers.control
+            && !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta {
+            Actions.quit();
             return accept;
         }
         if root.suspend || !root.has-track {

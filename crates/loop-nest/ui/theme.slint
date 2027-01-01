@@ -2,6 +2,17 @@
 // Adding a color means adding a role here first, so one-off
 // shades cannot creep back into the components.
 export global Palette {
+    // Set from Rust on focus changes: an inactive window
+    // grays its accent, quiets its outlines, and lets its
+    // chrome (the pills, the dim foreground) recede, the
+    // way native windows drop their accent color and dim
+    // everything outside the main content.
+    in property <bool> window-active: true;
+    // The pointer position, set from Rust: the search
+    // field has no hover of its own, so its part is judged
+    // by its rectangle.
+    in property <length> pointer-x: -1px;
+    in property <length> pointer-y: -1px;
     // Background layers, deepest to most raised.
     out property <color> background-deep: #1b1b1b;
     out property <color> background: #202020;
@@ -10,14 +21,27 @@ export global Palette {
     out property <color> border: #444444;
     // The island outline: quieter than border, for the
     // floating pills that should not draw a hard line.
-    out property <color> border-subtle: #333333;
+    out property <color> border-subtle: window-active ? #2e2e2e : transparent;
+    // The window outline, the same active or not: the
+    // shadow carries the edge either way.
+    out property <color> window-border: #303030;
     // Foreground, brightest to faintest.
     out property <color> foreground: #e8e8e8;
-    out property <color> foreground-dim: #a3a3a3;
+    out property <color> foreground-dim: window-active ? #a3a3a3 : #8a8a8a;
     out property <color> foreground-disabled: #757575;
     // The accent blue: accent marks state, accent-strong fills.
-    out property <color> accent: #93c2fa;
-    out property <color> accent-strong: #5b8dd9;
+    out property <color> accent: window-active ? #93c2fa : foreground-dim;
+    out property <color> accent-strong: window-active ? #5b8dd9 : foreground-disabled;
+    // The accent at full strength, for the element under
+    // the pointer while inactive: hover means the click
+    // will land, so it reads as active.
+    out property <color> accent-full: #93c2fa;
+    out property <color> accent-strong-full: #5b8dd9;
     // Translucent wash over whatever is below (hover, drop).
     out property <color> overlay: #80808040;
+    // Island contents while inactive, dimmed toward the
+    // pill background; the hovered part alone returns to
+    // full foreground.
+    out property <color> island-foreground: window-active ? foreground : #aaaaaa;
+    out property <color> island-border: window-active ? border : #383838;
 }

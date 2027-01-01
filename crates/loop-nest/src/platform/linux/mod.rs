@@ -6,6 +6,12 @@ pub(crate) mod media;
 /// so each name is the one its platform ships by default.
 pub(crate) const UI_FONT_FAMILY: &str = "DejaVu Sans Mono";
 
+/// The frameless window's shape: edge resizing comes from
+/// the in-window resize border, and the corners stay square
+/// (the window is not composited with alpha here).
+pub(crate) const RESIZE_BORDER: f32 = 6.0;
+pub(crate) const CORNER_RADIUS: f32 = 0.0;
+
 const APP_ID: &str = "io.github.rusconn.loop-nest";
 
 pub(crate) fn prepare() {
@@ -105,6 +111,7 @@ pub(crate) fn configure_backend(selector: slint::BackendSelector) -> slint::Back
 }
 
 pub(crate) fn dress_window(_window: &slint::Window) {}
+
 pub(crate) fn set_window_icon(window: &crate::AppWindow) {
     use slint::ComponentHandle;
 

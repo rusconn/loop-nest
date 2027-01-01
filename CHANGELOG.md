@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Cmd/Ctrl+Q quits the app
+
+### Changed
+
+- The window no longer has a title bar or window buttons on any platform; drag the toolbar's empty areas to move it
+- An inactive window now dims its accent color and toolbar/player chrome; the part under the pointer stays highlighted, since clicks still take effect
+
 ## [0.18.2] - 2026-12-31
 
 ### Changed

@@ -15,7 +15,7 @@ use loop_nest_core::{Pitch, Volume};
 use loop_nest_store::Notice;
 
 use crate::{
-    Actions, AppWindow, TrackRow, geometry,
+    Actions, AppWindow, Palette, TrackRow, geometry,
     notifier::Notifier,
     platform,
     sync::{SyncTick, apply_open, sync_transport, track_rows},
@@ -749,6 +749,16 @@ fn blur_search_outside(window: &AppWindow, cursor: (f64, f64)) {
     }
 }
 
+/// Feed the palette the pointer position and window size
+/// (logical pixels), for the pills' hover rectangles.
+#[allow(clippy::cast_possible_truncation)]
+fn update_pointer(window: &AppWindow, x: f64, y: f64) {
+    let scale = f64::from(window.window().scale_factor());
+    let palette = window.global::<Palette>();
+    palette.set_pointer_x((x / scale) as f32);
+    palette.set_pointer_y((y / scale) as f32);
+}
+
 // External file drops arrive as winit events (HoveredFile /
 // DroppedFile, one per file): Slint's DropArea only sees drags
 // that start inside the app in this version. The window's one
@@ -790,8 +800,7 @@ pub(crate) fn wire_drop(
             // renderers that never call the rendering notifier.
             restorer.place(window);
             // The UI is dark whatever the system theme is, so
-            // the title bar is dark too, instead of following
-            // the system into a two-tone window.
+            // the window follows it instead of the system.
             if !themed.replace(true) {
                 window.with_winit_window(|winit_window| {
                     winit_window.set_theme(Some(Theme::Dark));
@@ -802,6 +811,21 @@ pub(crate) fn wire_drop(
                 return EventResult::PreventDefault;
             }
             match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    if let Some(window) = weak.upgrade() {
+                        update_pointer(&window, position.x, position.y);
+                    }
+                }
+                WindowEvent::CursorLeft { .. } => {
+                    if let Some(window) = weak.upgrade() {
+                        update_pointer(&window, -1.0, -1.0);
+                    }
+                }
+                WindowEvent::Focused(focused) => {
+                    if let Some(window) = weak.upgrade() {
+                        window.global::<Palette>().set_window_active(*focused);
+                    }
+                }
                 WindowEvent::HoveredFile(_) => {
                     if let Some(window) = weak.upgrade() {
                         window.set_drop_hover(true);

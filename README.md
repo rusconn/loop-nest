@@ -84,6 +84,7 @@ One way to organize a library: keep one folder per game under a common parent fo
 | `m`                          | Mute                                   |
 | `Cmd`/`Ctrl` + `F`           | Search the library                     |
 | `Esc` or `Ctrl` + `[`        | Leave the search field / close a popup |
+| `Cmd`/`Ctrl` + `Q`           | Quit                                   |
 
 ## Settings files
 

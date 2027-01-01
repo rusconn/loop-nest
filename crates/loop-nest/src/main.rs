@@ -42,6 +42,8 @@ fn main() -> Result<(), slint::PlatformError> {
     window
         .global::<Actions>()
         .set_ctrl_is_meta(cfg!(target_os = "macos"));
+    window.set_resize_border(platform::RESIZE_BORDER);
+    window.set_corner_radius(platform::CORNER_RADIUS);
     {
         let controller = controller.borrow();
         let font = controller.font_config();
