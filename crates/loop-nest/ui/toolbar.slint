@@ -55,7 +55,7 @@ export component Toolbar inherits HorizontalLayout {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     size: 26px;
-                    icon-size: 16px;
+                    icon-size: 15px;
                     icon: root.icon-line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
                     clicked => {
                         Actions.open-folder();
@@ -70,7 +70,7 @@ export component Toolbar inherits HorizontalLayout {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     size: 26px;
-                    icon-size: 16px;
+                    icon-size: 15px;
                     icon: root.icon-line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
                     clicked => {
                         Actions.add-files();
@@ -101,9 +101,9 @@ export component Toolbar inherits HorizontalLayout {
         Image {
             source: root.icon-line ? @image-url("icons/search-line.svg") : @image-url("icons/search-fill.svg");
             colorize: Palette.foreground;
-            width: 16px;
-            height: 16px;
-            x: 12px;
+            width: 15px;
+            height: 15px;
+            x: 9.5px;
             y: (parent.height - self.height) / 2;
         }
 

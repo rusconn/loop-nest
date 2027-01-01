@@ -57,14 +57,14 @@ export component PlayerPill inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 7px;
+        padding-right: 7px;
         padding-top: 7px;
         padding-bottom: 5px;
 
         IconButton {
             size: 26px;
-            icon-size: 16px;
+            icon-size: 15px;
             icon: root.playing ? (root.icon-line ? @image-url("icons/pause-line.svg") : @image-url("icons/pause-fill.svg")) : (root.icon-line ? @image-url("icons/play-line.svg") : @image-url("icons/play-fill.svg"));
             enabled: root.has-track;
             clicked => {
@@ -95,7 +95,7 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             size: 26px;
-            icon-size: 17px;
+            icon-size: 16px;
             icon: root.muted ? (root.icon-line ? @image-url("icons/speaker-slash-line.svg") : @image-url("icons/speaker-slash-fill.svg")) : (root.icon-line ? @image-url("icons/speaker-high-line.svg") : @image-url("icons/speaker-high-fill.svg"));
             enabled: root.has-track;
             clicked => {
@@ -134,7 +134,7 @@ export component PlayerPill inherits Rectangle {
 
         IconButton {
             size: 26px;
-            icon-size: 17px;
+            icon-size: 16px;
             icon: root.icon-line ? @image-url("icons/tuning-fork-line.svg") : @image-url("icons/tuning-fork-fill.svg");
             enabled: root.has-track;
             clicked => {
