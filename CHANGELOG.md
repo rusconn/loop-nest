@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Removed
+
+- Migration of a version 1 tracks.json (the format before v0.2.0): it is now moved aside to tracks.json.bak instead of being read
+- The state.json fallbacks for the last-folder library and the in-state caches from older builds
+
 ## [0.18.3] - 2027-01-02
 
 ### Changed

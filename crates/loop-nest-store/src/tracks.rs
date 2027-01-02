@@ -32,10 +32,6 @@ struct EntryDtoRef<'a> {
 struct EntryDto {
     #[serde(default = "hundred")]
     volume: u64,
-    // Version 1 files call the pitch "tempo"; which key applies is
-    // decided by the file version, the other is ignored.
-    #[serde(default)]
-    tempo: Option<u64>,
     #[serde(default)]
     pitch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,8 +89,8 @@ impl TracksStore {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
             return Self::quarantine(path);
         };
-        let file_version = match value.get("version").and_then(serde_json::Value::as_u64) {
-            Some(version) if version == 1 || version == u64::from(CURRENT_VERSION) => version,
+        match value.get("version").and_then(serde_json::Value::as_u64) {
+            Some(version) if version == u64::from(CURRENT_VERSION) => {}
             Some(version) if version > u64::from(CURRENT_VERSION) => {
                 let found = u32::try_from(version).unwrap_or(u32::MAX);
                 return (
@@ -107,7 +103,7 @@ impl TracksStore {
                 );
             }
             _ => return Self::quarantine(path),
-        };
+        }
         // A version this build knows but no tracks object is
         // not a file this build wrote: quarantine it rather
         // than treating it as empty and overwriting it.
@@ -123,17 +119,12 @@ impl TracksStore {
                 let Ok(dto) = serde_json::from_value::<EntryDto>(entry_value.clone()) else {
                     continue;
                 };
-                let pitch = if file_version == 1 {
-                    dto.tempo
-                } else {
-                    dto.pitch
-                };
                 entries.insert(
                     key.clone(),
                     TrackEntry {
                         settings: TrackSettings {
                             volume: Volume::new(dto.volume),
-                            pitch: Pitch::new(pitch.unwrap_or(100)),
+                            pitch: Pitch::new(dto.pitch.unwrap_or(100)),
                         },
                         name: dto.name,
                         title: dto.title,
@@ -324,11 +315,11 @@ mod tests {
         let path = dir.path().join("tracks.json");
         fs::write(
             &path,
-            r#"{"version": 1, "tracks": {
-                "0123456789abcdef": {"volume": 60, "tempo": 120},
-                "not-a-fingerprint": {"volume": 90, "tempo": 100},
-                "fedcba9876543210": {"volume": "loud", "tempo": 100},
-                "aaaaaaaaaaaaaaaa": {"volume": 750, "tempo": 100}
+            r#"{"version": 2, "tracks": {
+                "0123456789abcdef": {"volume": 60, "pitch": 120},
+                "not-a-fingerprint": {"volume": 90, "pitch": 100},
+                "fedcba9876543210": {"volume": "loud", "pitch": 100},
+                "aaaaaaaaaaaaaaaa": {"volume": 750, "pitch": 100}
             }}"#,
         )
         .unwrap();
@@ -339,7 +330,7 @@ mod tests {
         assert_eq!(
             store.get("0123456789abcdef").unwrap().pitch.get(),
             120,
-            "a version 1 entry's tempo loads as its pitch"
+            "the pitch loads as stored"
         );
         assert_eq!(
             store.get("aaaaaaaaaaaaaaaa").unwrap().volume.get(),
@@ -349,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn version_1_migrates_on_save() {
+    fn version_1_is_quarantined() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tracks.json");
         fs::write(
@@ -360,25 +351,9 @@ mod tests {
         )
         .unwrap();
         let (store, notice) = TracksStore::load(path.clone());
-        assert_eq!(notice, None);
-        assert!(!store.read_only);
-        assert_eq!(store.get(KEY).unwrap().pitch.get(), 120);
-        assert_eq!(store.save(), None);
-
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("\"version\": 2"),
-            "saved as version 2: {text}"
-        );
-        assert!(
-            text.contains("\"pitch\": 120"),
-            "saved with the pitch key: {text}"
-        );
-        assert!(!text.contains("tempo"), "no tempo key remains: {text}");
-
-        let (reloaded, notice) = TracksStore::load(path);
-        assert_eq!(notice, None);
-        assert_eq!(reloaded.get(KEY).unwrap().volume.get(), 60);
-        assert_eq!(reloaded.get(KEY).unwrap().pitch.get(), 120);
+        assert!(store.is_empty());
+        assert!(matches!(notice, Some(Notice::TracksQuarantined { .. })));
+        assert!(!path.exists(), "the old-format file was moved aside");
+        assert!(dir.path().join("tracks.json.bak").exists());
     }
 }

@@ -36,14 +36,7 @@ impl Controller {
         let (config, config_notices) = ConfigStore::load(&paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
         let state = StateStore::load(paths.state_file);
-        let mut cache = CacheStore::load(paths.cache_file);
-        // One-time migration: older builds kept the caches in
-        // state.json. Adopt them when cache.json has none yet;
-        // the next state save drops the legacy keys.
-        if cache.cache.fingerprints.is_empty() && cache.cache.loudness.is_empty() {
-            cache.cache.fingerprints = state.state.fingerprints.clone();
-            cache.cache.loudness = state.state.loudness.clone();
-        }
+        let cache = CacheStore::load(paths.cache_file);
         let mut notices = config_notices;
         notices.extend(tracks_notice);
         let mut controller = Self {
@@ -57,15 +50,7 @@ impl Controller {
             settings: SettingsEditor::default(),
         };
         let stored = controller.state.state.library.clone();
-        if stored.is_empty() {
-            // One-time migration: older builds stored only the last
-            // folder, so seed the library by scanning it once.
-            if let Some(folder) = controller.state.state.last_folder.clone()
-                && folder.is_dir()
-            {
-                controller.open_folder(&folder);
-            }
-        } else {
+        if !stored.is_empty() {
             let fingerprints = controller.cache.cache.fingerprints.clone();
             controller.library.restore(stored, fingerprints);
         }
