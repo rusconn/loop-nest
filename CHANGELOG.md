@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.3] - 2027-01-02
+
 ### Changed
 
 - Player and search icons now sit concentric with their pill ends, and all icons are slightly smaller
