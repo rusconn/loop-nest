@@ -30,46 +30,46 @@ export component AppWindow inherits Window {
     in property <string> ui-font-family: "Menlo";
     in property <length> ui-font-size: 12px;
     in property <int> ui-font-weight: 600;
-    in property <[TrackRow]> tracks;
-    in property <int> current-index: -1;
-    in property <bool> playing: false;
-    in property <bool> has-track: false;
-    in property <bool> muted: false;
-    in-out property <float> position: 0;
-    in property <float> duration: 0;
+    in property <[TrackRow]> tracks <=> track-list.tracks;
+    in property <int> current-index <=> track-list.current-index;
+    in property <bool> playing <=> player.playing;
+    in property <bool> has-track <=> player.has-track;
+    in property <bool> muted <=> player.muted;
+    in-out property <float> position <=> player.position;
+    in property <float> duration <=> player.duration;
     // The current track's loop region in seconds (negative: none).
-    in property <float> loop-start: -1;
-    in property <float> loop-end: -1;
+    in property <float> loop-start <=> player.loop-start;
+    in property <float> loop-end <=> player.loop-end;
     // True while the user is dragging the seek slider (or stepping
     // it with the keys): the position sync must not fight the drag,
     // and the seek itself goes out only on release.
-    in-out property <bool> seeking: false;
+    in-out property <bool> seeking <=> player.seeking;
     out property <length> seek-track-width: player.seek-track-width;
     out property <bool> seek-hovered: player.seek-hovered;
-    in-out property <float> volume: 100;
-    in-out property <float> pitch: 100;
+    in-out property <float> volume <=> player.volume;
+    in-out property <float> pitch <=> player.pitch;
     // True while a file drag from outside hovers over the window
     // (driven from Rust through the winit event hook: Slint's
     // DropArea does not receive external drops in this version).
     in property <bool> drop-hover: false;
     // True while a volume/pitch slider is being adjusted: the
     // settings sync must not fight the user's hand.
-    in-out property <bool> adjusting: false;
+    in-out property <bool> adjusting <=> player.adjusting;
     // Transient notice (snackbar) shown above the player.
-    in property <string> notice: "";
-    in property <bool> notice-visible: false;
+    in property <string> notice <=> notice-box.text;
+    in property <bool> notice-visible <=> notice-box.shown;
     // True while the list was scrolled recently: the scrollbar
     // shows only then (the hide timer lives on the Rust side).
-    in-out property <bool> scroll-active: false;
+    in-out property <bool> scroll-active <=> track-list.scroll-active;
     // The track list's scroll offset, mirrored for Rust to
     // record where the list was before a search.
-    in-out property <length> list-content-y: 0;
+    in-out property <length> list-content-y <=> track-list.content-y;
     // The search field is always visible in the toolbar. The
     // filter stays in effect until the query is emptied.
-    in-out property <string> search-query: "";
+    in-out property <string> search-query <=> toolbar.search-query;
     // Whether the search field itself has the focus: the window
     // shortcuts are suspended only then.
-    in-out property <bool> search-field-focused: false;
+    in-out property <bool> search-field-focused <=> toolbar.search-field-focused;
     // The search pill's window geometry, mirrored from the
     // toolbar for the click-outside check in Rust.
     out property <length> search-x: toolbar.search-x;
@@ -77,23 +77,23 @@ export component AppWindow inherits Window {
     out property <length> search-width: toolbar.search-width;
     out property <length> search-height: toolbar.search-height;
 
-    callback volume-changed(float);
-    callback volume-released(float);
-    callback pitch-changed(float);
-    callback pitch-released(float);
-    callback reset-pitch();
+    callback volume-changed <=> player.volume-changed;
+    callback volume-released <=> player.volume-released;
+    callback pitch-changed <=> player.pitch-changed;
+    callback pitch-released <=> player.pitch-released;
+    callback reset-pitch <=> player.reset-pitch;
 
-    callback select-track(int);
-    callback scrolled();
-    callback search-edited(string);
-    callback search-accepted();
+    callback select-track <=> track-list.select-track;
+    callback scrolled <=> track-list.scrolled;
+    callback search-edited <=> toolbar.search-edited;
+    callback search-accepted <=> toolbar.search-accepted;
     // One Cocoa edit key (Ctrl-A/B/D/E/F/H/K/T/W/Y) from the
     // search field: the key, the shift state, and the field's
     // selection as byte offsets.
-    callback search-edit-key(string, bool, int, int);
-    callback seek(float);
-    callback dismiss-notice();
-    callback notice-hover-changed(bool);
+    callback search-edit-key <=> toolbar.search-edit-key;
+    callback seek <=> player.seek;
+    callback dismiss-notice <=> notice-box.dismissed;
+    callback notice-hover-changed <=> notice-box.hover-changed;
 
     // Imperative entry points for Rust: the search field's
     // focus and selection, and the track list's scroll
@@ -131,26 +131,11 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             toolbar := Toolbar {
-                search-query <=> root.search-query;
-                search-field-focused <=> root.search-field-focused;
-                search-edited(q) => { root.search-edited(q); }
-                search-accepted => { root.search-accepted(); }
-                search-edit-key(k, shift, anchor, cursor) => { root.search-edit-key(k, shift, anchor, cursor); }
                 search-blur => { root.blur-search(); }
             }
 
             track-list := TrackList {
                 vertical-stretch: 1;
-                tracks: root.tracks;
-                current-index: root.current-index;
-                scroll-active <=> root.scroll-active;
-                content-y <=> root.list-content-y;
-                select-track(i) => {
-                    root.select-track(i);
-                }
-                scrolled => {
-                    root.scrolled();
-                }
             }
 
             player-area := VerticalLayout {
@@ -159,51 +144,17 @@ export component AppWindow inherits Window {
                 padding-top: 6px;
                 padding-bottom: 10px;
 
-                player := PlayerPill {
-                    playing: root.playing;
-                    has-track: root.has-track;
-                    muted: root.muted;
-                    position <=> root.position;
-                    duration: root.duration;
-                    loop-start: root.loop-start;
-                    loop-end: root.loop-end;
-                    seeking <=> root.seeking;
-                    volume <=> root.volume;
-                    pitch <=> root.pitch;
-                    adjusting <=> root.adjusting;
-                    volume-changed(v) => {
-                        root.volume-changed(v);
-                    }
-                    volume-released(v) => {
-                        root.volume-released(v);
-                    }
-                    pitch-changed(v) => {
-                        root.pitch-changed(v);
-                    }
-                    pitch-released(v) => {
-                        root.pitch-released(v);
-                    }
-                    reset-pitch => {
-                        root.reset-pitch();
-                    }
-                    seek(v) => {
-                        root.seek(v);
-                    }
-                }
+                player := PlayerPill { }
             }
         }
     }
 
-    Notice {
+    notice-box := Notice {
         x: 16px;
         width: parent.width - 32px;
         // Above the player pill (and the seek bubble,
         // which reaches into the pill).
         y: player-area.y + player.y - self.height - 16px;
-        text: root.notice;
-        shown: root.notice-visible;
-        dismissed => { root.dismiss-notice(); }
-        hover-changed(hovered) => { root.notice-hover-changed(hovered); }
     }
 
     if root.drop-hover: DropOverlay { }
