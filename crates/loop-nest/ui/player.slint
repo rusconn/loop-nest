@@ -212,9 +212,6 @@ export component Player inherits VerticalLayout {
     in-out property <bool> adjusting <=> pill.adjusting;
     out property <length> seek-track-width: pill.seek-track-width;
     out property <bool> seek-hovered: pill.seek-hovered;
-    // The pill's top edge within the area, for placing the
-    // notice above it.
-    out property <length> pill-top: pill.y;
 
     callback volume-changed <=> pill.volume-changed;
     callback volume-released <=> pill.volume-released;

@@ -155,9 +155,8 @@ export component AppWindow inherits Window {
     notice-box := Notice {
         x: 16px;
         width: parent.width - 32px;
-        // Above the player pill (and the seek bubble,
-        // which reaches into the pill).
-        y: player.y + player.pill-top - self.height - 16px;
+        // Bottom edge flush with the track list's bottom.
+        y: track-list.y + track-list.height - self.height;
     }
 
     if root.drop-hover: DropOverlay { }
