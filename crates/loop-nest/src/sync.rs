@@ -226,6 +226,9 @@ impl SyncTick {
                 show_skipped(&window, &self.notifier, skipped);
             }
             sync_transport(&window, &controller);
+            for notice in controller.take_notices() {
+                self.notifier.show(&window, &notice.to_string());
+            }
             self.media.ensure_controls(&window);
             self.media.sync(&controller);
             next_sync_delay(&controller)

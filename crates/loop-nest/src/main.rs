@@ -69,10 +69,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let notifier = notifier::Notifier::new();
     wire::wire_scroll_hide(&window);
     {
-        let controller = controller.borrow();
-        if !controller.notices().is_empty() {
-            let text = controller
-                .notices()
+        let notices = controller.borrow_mut().take_notices();
+        if !notices.is_empty() {
+            let text = notices
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()

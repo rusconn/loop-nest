@@ -1,14 +1,15 @@
-//! Per-track settings editing: immediate saves, and deferred
-//! ones that a burst of keyboard steps coalesces into.
+//! Per-track settings editing: deferred saves that a burst
+//! of keyboard steps or a slider drag coalesces into, written
+//! out at the next track switch or exit.
 
 use loop_nest_core::{Pitch, Track, TrackSettings, Volume};
 use loop_nest_store::{Notice, TrackEntry, TracksStore};
 
 /// The track a settings save belongs to, with the entry
-/// metadata the save stores alongside the settings. Taken from
-/// the current track; a debounced save carries one until it
-/// fires.
-pub struct SaveTarget {
+/// metadata the save stores alongside the settings. Taken
+/// from the current track; a deferred save carries one until
+/// it is written out.
+pub(crate) struct SaveTarget {
     id: String,
     name: Option<String>,
     title: Option<String>,
@@ -26,8 +27,7 @@ impl SaveTarget {
         }
     }
 
-    #[must_use]
-    pub fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         &self.id
     }
 }
@@ -61,15 +61,10 @@ impl<T: Copy> Deferred<T> {
         }
     }
 
-    /// Drop the deferred save without writing it (an immediate
-    /// save supersedes it).
-    fn discard(&mut self) {
-        self.pending = None;
-    }
-
     /// Defer a save (a keyboard step): the value is in effect
     /// through `apply_pending` right away, and `commit` writes
-    /// it out once the burst settles. A save still pending for
+    /// it out at the next track switch or exit. A save still
+    /// pending for
     /// another track is written out first, so replacing it
     /// loses nothing.
     fn defer(
@@ -152,39 +147,6 @@ impl SettingsEditor {
         self.pitch.apply_pending(settings, id, set_pitch);
     }
 
-    pub(crate) fn discard_volume(&mut self) {
-        self.volume.discard();
-    }
-
-    pub(crate) fn discard_pitch(&mut self) {
-        self.pitch.discard();
-    }
-
-    /// Write `settings` as the target track's entry.
-    pub(crate) fn persist(
-        tracks: &mut TracksStore,
-        target: &SaveTarget,
-        settings: TrackSettings,
-    ) -> Option<Notice> {
-        persist(tracks, target, settings)
-    }
-
-    pub(crate) fn set_volume_for(
-        tracks: &mut TracksStore,
-        target: &SaveTarget,
-        volume: Volume,
-    ) -> Option<Notice> {
-        set_for(tracks, target, volume, set_volume)
-    }
-
-    pub(crate) fn set_pitch_for(
-        tracks: &mut TracksStore,
-        target: &SaveTarget,
-        pitch: Pitch,
-    ) -> Option<Notice> {
-        set_for(tracks, target, pitch, set_pitch)
-    }
-
     pub(crate) fn defer_volume(
         &mut self,
         tracks: &mut TracksStore,
@@ -211,10 +173,11 @@ impl SettingsEditor {
         self.pitch.commit(tracks, set_pitch)
     }
 
-    /// Write out any deferred saves (the app is exiting, so a
-    /// step taken just before the quit still lands).
-    pub(crate) fn flush(&mut self, tracks: &mut TracksStore) {
-        self.commit_volume(tracks);
-        self.commit_pitch(tracks);
+    /// Write out any deferred saves, returning the first
+    /// save failure, if any.
+    pub(crate) fn flush(&mut self, tracks: &mut TracksStore) -> Option<Notice> {
+        let volume = self.commit_volume(tracks);
+        let pitch = self.commit_pitch(tracks);
+        volume.or(pitch)
     }
 }

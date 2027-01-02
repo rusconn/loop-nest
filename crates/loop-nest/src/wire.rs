@@ -10,7 +10,7 @@ use std::{
 
 use slint::{ComponentHandle, Timer, TimerMode, VecModel};
 
-use loop_nest_app::{Controller, SaveTarget};
+use loop_nest_app::Controller;
 use loop_nest_core::{Pitch, Volume};
 use loop_nest_store::Notice;
 
@@ -152,9 +152,6 @@ pub(crate) fn wire_settings(
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
 ) {
-    let volume_timer = Rc::new(Timer::default());
-    let pitch_timer = Rc::new(Timer::default());
-
     window.on_volume_changed({
         let controller = controller.clone();
         let weak = window.as_weak();
@@ -168,19 +165,15 @@ pub(crate) fn wire_settings(
     window.on_volume_released({
         let controller = controller.clone();
         let notifier = notifier.clone();
-        let volume_timer = volume_timer.clone();
         let weak = window.as_weak();
         move |value| {
-            // The immediate save in the controller supersedes a
-            // deferred stepped one; its timer has nothing to do.
-            volume_timer.stop();
             let Some(window) = weak.upgrade() else {
                 return;
             };
             let value = snap_volume(value);
             if let Some(notice) = controller
                 .borrow_mut()
-                .set_volume(Volume::new(to_percent(value)))
+                .defer_volume(Volume::new(to_percent(value)))
             {
                 notifier.show(&window, &notice.to_string());
             }
@@ -200,25 +193,21 @@ pub(crate) fn wire_settings(
     window.on_pitch_released({
         let controller = controller.clone();
         let notifier = notifier.clone();
-        let pitch_timer = pitch_timer.clone();
         let weak = window.as_weak();
         move |value| {
-            // The immediate save supersedes a deferred stepped
-            // one, as in on_volume_released.
-            pitch_timer.stop();
             let Some(window) = weak.upgrade() else {
                 return;
             };
             if let Some(notice) = controller
                 .borrow_mut()
-                .set_pitch(Pitch::new(to_percent(value)))
+                .defer_pitch(Pitch::new(to_percent(value)))
             {
                 notifier.show(&window, &notice.to_string());
             }
         }
     });
 
-    wire_stepped(window, controller, notifier, &volume_timer, &pitch_timer);
+    wire_stepped(window, controller, notifier);
 
     window.global::<Actions>().on_toggle_mute({
         let controller = controller.clone();
@@ -241,7 +230,8 @@ pub(crate) fn wire_settings(
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            if let Some(notice) = controller.borrow_mut().set_pitch(Pitch::new(100)) {
+            apply_pitch(&window, &controller, 100.0);
+            if let Some(notice) = controller.borrow_mut().defer_pitch(Pitch::new(100)) {
                 notifier.show(&window, &notice.to_string());
             }
             sync_transport(&window, &controller.borrow());
@@ -249,24 +239,16 @@ pub(crate) fn wire_settings(
     });
 }
 
-fn wire_stepped(
-    window: &AppWindow,
-    controller: &Rc<RefCell<Controller>>,
-    notifier: &Rc<Notifier>,
-    volume_timer: &Rc<Timer>,
-    pitch_timer: &Rc<Timer>,
-) {
+fn wire_stepped(window: &AppWindow, controller: &Rc<RefCell<Controller>>, notifier: &Rc<Notifier>) {
     // Keyboard steps apply like a slider drag's changed, but
-    // persist through the deferred save: a key repeat burst
-    // settles into one save instead of one per event.
+    // persist through the deferred save, written out at the
+    // next track switch or exit instead of once per event.
     let mut volume_stepped = stepped_handler(
         window,
         controller,
         notifier,
-        volume_timer,
         |value| Volume::new(to_percent(value)),
         Controller::defer_volume,
-        Controller::commit_volume,
     );
     window.global::<Actions>().on_step_volume({
         let controller = controller.clone();
@@ -289,10 +271,8 @@ fn wire_stepped(
         window,
         controller,
         notifier,
-        pitch_timer,
         |value| Pitch::new(to_percent(value)),
         Controller::defer_pitch,
-        Controller::commit_pitch,
     );
     window.global::<Actions>().on_step_pitch({
         let controller = controller.clone();
@@ -314,48 +294,28 @@ fn wire_stepped(
 }
 
 /// Keyboard steps defer their save in the controller; the
-/// handler restarts the settle timer that commits it, so a
-/// repeat burst lands as one save of the final value. Volume
-/// and pitch differ only in how the stepped value converts
-/// and which controller methods defer and commit it.
+/// deferred value is written out at the next track switch
+/// or exit, so a repeat burst lands as one save of the
+/// final value. Volume and pitch differ only in how the
+/// stepped value converts and which controller method
+/// defers it.
 fn stepped_handler<T: Copy + 'static>(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,
     notifier: &Rc<Notifier>,
-    timer: &Rc<Timer>,
     convert: fn(f32) -> T,
-    defer: fn(&mut Controller, SaveTarget, T) -> Option<Notice>,
-    commit: fn(&mut Controller) -> Option<Notice>,
+    defer: fn(&mut Controller, T) -> Option<Notice>,
 ) -> impl FnMut(f32) + 'static {
     let controller = controller.clone();
     let notifier = notifier.clone();
-    let timer = timer.clone();
     let weak = window.as_weak();
     move |value| {
-        let Some(target) = controller.borrow().save_target() else {
-            return;
-        };
-        let notice = defer(&mut controller.borrow_mut(), target, convert(value));
+        let notice = defer(&mut controller.borrow_mut(), convert(value));
         if let Some(notice) = notice
             && let Some(window) = weak.upgrade()
         {
             notifier.show(&window, &notice.to_string());
         }
-        let controller = controller.clone();
-        let notifier = notifier.clone();
-        let weak = weak.clone();
-        timer.start(
-            TimerMode::SingleShot,
-            Duration::from_millis(300),
-            move || {
-                let notice = commit(&mut controller.borrow_mut());
-                if let Some(notice) = notice
-                    && let Some(window) = weak.upgrade()
-                {
-                    notifier.show(&window, &notice.to_string());
-                }
-            },
-        );
     }
 }
 

@@ -7,7 +7,6 @@ mod search;
 mod settings;
 
 pub use controller::Controller;
-pub use settings::SaveTarget;
 
 /// Called from a background thread when asynchronous work (a
 /// registration scan, a loudness measurement) has produced
