@@ -1,0 +1,102 @@
+import { Actions } from "actions.slint";
+
+// The Web shortcut table, shared by the main window and the
+// player popups (popups are separate item trees, so their keys
+// never reach the main window's scope). Slint reports macOS's
+// Command as `control` (the Web metaKey); the physical Control
+// key arrives as `meta` and takes no part, as on the Web.
+export component ShortcutKeys inherits FocusScope {
+    in property <bool> has-track;
+    // While suspended every key is rejected, so a text field
+    // elsewhere in the window can take the keys as typing.
+    in property <bool> suspend: false;
+    // Plain up/down arrows: only the popups use them, to step
+    // the very control they host. Elsewhere they are rejected,
+    // not swallowed.
+    in property <bool> plain-step-enabled: false;
+    callback plain-step(delta: float);
+    // Ctrl-[ dismisses, as Esc does: the popups enable it to
+    // close, matching the search field's leave keys (Cmd-[
+    // does neither).
+    in property <bool> dismiss-enabled: false;
+    callback dismiss();
+
+    key-pressed(event) => {
+        // Not while suspended: that Ctrl-[ belongs to the
+        // search field's blur, and the popup closes on the
+        // next press, one layer at a time.
+        if root.dismiss-enabled
+            && !root.suspend
+            && event.text == "["
+            && (Actions.ctrl-is-meta ? event.modifiers.meta && !event.modifiers.control : event.modifiers.control && !event.modifiers.meta)
+            && !event.modifiers.shift
+            && !event.modifiers.alt {
+            root.dismiss();
+            return accept;
+        }
+        // Cmd+F is handled before the gates: finding is useful
+        // with nothing loaded yet, and harmless while suspended
+        // (the field is already open then).
+        if event.text == "f" && event.modifiers.control && !event.modifiers.shift {
+            Actions.find();
+            return accept;
+        }
+        // Opening is likewise useful before anything is loaded,
+        // and while suspended it cannot be typing.
+        if event.text == "o" && event.modifiers.control && !event.modifiers.shift {
+            Actions.open-folder();
+            return accept;
+        }
+        if event.text == "O" && event.modifiers.control && event.modifiers.shift {
+            Actions.add-files();
+            return accept;
+        }
+        if root.suspend || !root.has-track {
+            return reject;
+        }
+        let plain = !event.modifiers.shift && !event.modifiers.control;
+        if event.text == Key.LeftArrow && plain {
+            Actions.seek-relative(-5);
+            return accept;
+        }
+        if event.text == Key.RightArrow && plain {
+            Actions.seek-relative(5);
+            return accept;
+        }
+        if event.text == Key.UpArrow && event.modifiers.control && !event.modifiers.shift {
+            Actions.step-volume(5);
+            return accept;
+        }
+        if event.text == Key.DownArrow && event.modifiers.control && !event.modifiers.shift {
+            Actions.step-volume(-5);
+            return accept;
+        }
+        if event.text == Key.UpArrow && event.modifiers.shift && !event.modifiers.control {
+            Actions.step-pitch(1);
+            return accept;
+        }
+        if event.text == Key.DownArrow && event.modifiers.shift && !event.modifiers.control {
+            Actions.step-pitch(-1);
+            return accept;
+        }
+        if event.text == Key.UpArrow && plain && root.plain-step-enabled {
+            root.plain-step(1);
+            return accept;
+        }
+        if event.text == Key.DownArrow && plain && root.plain-step-enabled {
+            root.plain-step(-1);
+            return accept;
+        }
+        if (event.text == Key.Space || event.text == "p") && plain {
+            Actions.toggle-playback();
+            return accept;
+        }
+        if event.text == "m" && plain {
+            Actions.toggle-mute();
+            return accept;
+        }
+        reject
+    }
+
+    @children
+}

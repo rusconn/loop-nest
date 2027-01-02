@@ -28,12 +28,12 @@ export component PlayerPill inherits Island {
     out property <length> seek-track-width: seek-bar.track-width;
     out property <bool> seek-hovered: seek-bar.hovered;
 
-    callback volume-changed(float);
-    callback volume-released(float);
-    callback pitch-changed(float);
-    callback pitch-released(float);
+    callback volume-changed(value: float);
+    callback volume-released(value: float);
+    callback pitch-changed(value: float);
+    callback pitch-released(value: float);
     callback reset-pitch();
-    callback seek(float);
+    callback seek(position: float);
 
     height: 40px;
 

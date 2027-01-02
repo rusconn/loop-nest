@@ -1,5 +1,6 @@
 import { Palette } from "theme.slint";
-import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
+import { IconButton, VerticalSlider } from "widgets.slint";
+import { ShortcutKeys } from "shortcuts.slint";
 
 // The volume/pitch popup: a vertical slider with a numeric
 // readout and one action button. The shell sizes itself from
@@ -17,10 +18,10 @@ export component SliderPopup inherits PopupWindow {
     in-out property <float> value: 0;
     in property <string> value-text: "";
     in property <image> action-icon;
-    callback changed(float);
-    callback released(float);
+    callback changed(value: float);
+    callback released(value: float);
     callback action-clicked();
-    callback plain-step(float);
+    callback plain-step(delta: float);
 
     // The default policy is close-on-click (any click closes);
     // outside-only is what a control popup wants.

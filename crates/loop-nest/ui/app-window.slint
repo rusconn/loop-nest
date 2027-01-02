@@ -1,5 +1,5 @@
 import { Palette } from "theme.slint";
-import { ShortcutKeys } from "widgets.slint";
+import { ShortcutKeys } from "shortcuts.slint";
 import { TrackList, TrackRow } from "track-list.slint";
 import { PlayerPill } from "player.slint";
 import { Toolbar } from "toolbar.slint";
@@ -69,7 +69,7 @@ export component AppWindow inherits Window {
     in-out property <string> search-query <=> toolbar.search-query;
     // Whether the search field itself has the focus: the window
     // shortcuts are suspended only then.
-    in-out property <bool> search-field-focused <=> toolbar.search-field-focused;
+    out property <bool> search-field-focused <=> toolbar.search-field-focused;
     // The search pill's window geometry, mirrored from the
     // toolbar for the click-outside check in Rust.
     out property <length> search-x: toolbar.search-x;

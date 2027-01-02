@@ -8,10 +8,10 @@ export global Actions {
     // macOS (where `control` is Command) and as `control`
     // elsewhere; Rust sets this so Ctrl-[ can be told apart
     // from Cmd-[.
-    in-out property <bool> ctrl-is-meta: false;
-    callback seek-relative(float);
-    callback step-volume(float);
-    callback step-pitch(float);
+    in property <bool> ctrl-is-meta: false;
+    callback seek-relative(seconds: float);
+    callback step-volume(delta: float);
+    callback step-pitch(delta: float);
     callback toggle-playback();
     callback toggle-mute();
     callback find();

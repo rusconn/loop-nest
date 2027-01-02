@@ -10,10 +10,10 @@ import { Icons } from "icons.slint";
 // until the query is emptied.
 export component Toolbar inherits HorizontalLayout {
     in-out property <string> search-query: "";
-    in-out property <bool> search-field-focused: false;
-    callback search-edited(string);
+    out property <bool> search-field-focused: false;
+    callback search-edited(query: string);
     callback search-accepted();
-    callback search-edit-key(string, bool, int, int);
+    callback search-edit-key(key: string, shift: bool, anchor: int, cursor: int);
     // Esc or Enter: leave the field (the root returns focus
     // to the key scope).
     callback search-blur();
@@ -140,16 +140,16 @@ export component Toolbar inherits HorizontalLayout {
                     return accept;
                 }
                 if event.modifiers.meta && !event.modifiers.control && !event.modifiers.alt && self.preedit-text == ""
-                    && (event.text == "a" || event.text == "A"
-                    || event.text == "b" || event.text == "B"
-                    || event.text == "d" || event.text == "D"
-                    || event.text == "e" || event.text == "E"
-                    || event.text == "f" || event.text == "F"
-                    || event.text == "h" || event.text == "H"
-                    || event.text == "k" || event.text == "K"
-                    || event.text == "t" || event.text == "T"
-                    || event.text == "w" || event.text == "W"
-                    || event.text == "y" || event.text == "Y") {
+                    && (event.text.to-lowercase() == "a"
+                    || event.text.to-lowercase() == "b"
+                    || event.text.to-lowercase() == "d"
+                    || event.text.to-lowercase() == "e"
+                    || event.text.to-lowercase() == "f"
+                    || event.text.to-lowercase() == "h"
+                    || event.text.to-lowercase() == "k"
+                    || event.text.to-lowercase() == "t"
+                    || event.text.to-lowercase() == "w"
+                    || event.text.to-lowercase() == "y") {
                     root.search-edit-key(event.text, event.modifiers.shift, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
                     return accept;
                 }

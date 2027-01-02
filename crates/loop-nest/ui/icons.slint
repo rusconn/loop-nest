@@ -3,7 +3,7 @@
 // the image they need from here instead of threading the
 // style through and picking a file at each use site.
 export global Icons {
-    in-out property <bool> line: false;
+    in property <bool> line: false;
     out property <image> folder: root.line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
     out property <image> files: root.line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
     out property <image> search: root.line ? @image-url("icons/search-line.svg") : @image-url("icons/search-fill.svg");
