@@ -11,11 +11,6 @@ export component Toolbar inherits HorizontalLayout {
     in property <bool> icon-line: false;
     in-out property <string> search-query: "";
     in-out property <bool> search-field-focused: false;
-    in property <int> search-focus-request: 0;
-    in property <int> search-blur-request: 0;
-    in property <int> search-selection-anchor: 0;
-    in property <int> search-selection-cursor: 0;
-    in property <int> search-selection-request: 0;
     callback search-edited(string);
     callback search-accepted();
     callback search-edit-key(string, bool, int, int);
@@ -28,6 +23,20 @@ export component Toolbar inherits HorizontalLayout {
     in-out property <length> search-y: root.padding-top;
     in-out property <length> search-width: 160px;
     in-out property <length> search-height: 34px;
+
+    // Imperative entry points for the root (and through it
+    // Rust): focus the field with its text selected, leave
+    // it, and restore a selection after a Rust-side edit.
+    public function focus-search() {
+        field.focus();
+        field.select-all();
+    }
+    public function blur-search() {
+        field.clear-focus();
+    }
+    public function set-search-selection(anchor: int, cursor: int) {
+        field.set-selection-offsets(anchor, cursor);
+    }
 
     padding-left: 12px;
     padding-right: 12px;
@@ -108,23 +117,6 @@ export component Toolbar inherits HorizontalLayout {
         }
 
         field := TextInput {
-            // Mirrors the root's request counters; a change
-            // applies the requested selection, focus, or blur
-            // (see the root properties).
-            property <int> selection-request: root.search-selection-request;
-            property <int> focus-request: root.search-focus-request;
-            property <int> blur-request: root.search-blur-request;
-
-            changed selection-request => {
-                self.set-selection-offsets(root.search-selection-anchor, root.search-selection-cursor);
-            }
-            changed focus-request => {
-                self.focus();
-                self.select-all();
-            }
-            changed blur-request => {
-                self.clear-focus();
-            }
             changed has-focus => {
                 root.search-field-focused = self.has-focus;
             }
@@ -146,8 +138,8 @@ export component Toolbar inherits HorizontalLayout {
             // are handled before the field sees the key, and
             // applied on the Rust side. While an IME composition
             // is active the keys belong to the input method.
-            // Esc leaves the field; Ctrl-[ arrives through the
-            // blur request instead (the winit hook in Rust).
+            // Esc leaves the field; Ctrl-[ is intercepted by
+            // the winit hook in Rust instead.
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     root.search-blur();

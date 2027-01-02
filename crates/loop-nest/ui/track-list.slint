@@ -14,24 +14,44 @@ export component TrackList inherits Rectangle {
     // The list's scroll offset, mirrored for Rust to record
     // where the list was before a search.
     in-out property <length> content-y <=> flick.content-y;
-    // A scroll request, applied when the request counter
-    // changes: to the top (a search filter was just
-    // applied), back to a saved offset (the filter cleared
-    // without playing a result), or to bring a row into
-    // view (a result was played and the filter cleared).
-    // For the latter, scroll-to-row is the row ordinal in
-    // the shown list and scroll-from-row its ordinal in the
-    // list just replaced (-1: it was not in it). A row that
-    // was fully visible keeps its screen position;
-    // otherwise it is centered, clamped to the scroll range.
-    in property <bool> scroll-to-top: false;
-    in property <bool> scroll-to-saved: false;
-    in property <length> scroll-saved-y: 0;
-    in property <int> scroll-to-row: -1;
-    in property <int> scroll-from-row: -1;
-    in property <int> scroll-to-request: 0;
     callback select-track(int);
     callback scrolled();
+
+    // Scroll commands from the root (driven from Rust when
+    // the search filter changes): to the top (a filter was
+    // just applied), back to a saved offset (the filter
+    // cleared without playing a result), or to bring a row
+    // into view (a result was played and the filter
+    // cleared). For the latter, to-row is the row ordinal
+    // in the shown list and from-row its ordinal in the
+    // list just replaced (-1: it was not in it). A row
+    // that was fully visible keeps its screen position;
+    // otherwise it is centered, clamped to the scroll
+    // range.
+    public function scroll-to-top() {
+        flick.content-y = 0px;
+    }
+    public function scroll-to-saved(saved-y: length) {
+        flick.content-y = clamp(saved-y, -root.max-offset(), 0px);
+    }
+    public function scroll-to-row(to-row: int, from-row: int) {
+        let row-h = 26px;
+        let top = to-row * row-h;
+        // Where the row sat on screen in the replaced list:
+        // content-y still holds that list's scroll offset.
+        let screen-y = from-row * row-h + flick.content-y;
+        if from-row >= 0 && screen-y >= 0px && screen-y + row-h <= flick.height {
+            flick.content-y = clamp(screen-y - top, -root.max-offset(), 0px);
+        } else if top < -flick.content-y || top + row-h > -flick.content-y + flick.height {
+            flick.content-y = -clamp(top + row-h / 2 - flick.height / 2, 0px, root.max-offset());
+        }
+    }
+    function max-offset() -> length {
+        // The row count, not the layout's preferred height:
+        // the model may have just been replaced and the
+        // layout not yet recomputed.
+        return max(0px, root.tracks.length * 26px - flick.height);
+    }
 
     flick := Flickable {
         width: 100%;
@@ -79,29 +99,6 @@ export component TrackList inherits Rectangle {
                         root.select-track(track.index);
                     }
                 }
-            }
-        }
-    }
-
-    changed scroll-to-request => {
-        let row-h = 26px;
-        // The row count, not the layout's preferred height:
-        // the model may have just been replaced and the
-        // layout not yet recomputed.
-        let max-offset = max(0px, root.tracks.length * row-h - flick.height);
-        if root.scroll-to-top {
-            flick.content-y = 0px;
-        } else if root.scroll-to-saved {
-            flick.content-y = clamp(root.scroll-saved-y, -max-offset, 0px);
-        } else if root.scroll-to-row >= 0 {
-            let top = root.scroll-to-row * row-h;
-            // Where the row sat on screen in the replaced list:
-            // content-y still holds that list's scroll offset.
-            let screen-y = root.scroll-from-row * row-h + flick.content-y;
-            if root.scroll-from-row >= 0 && screen-y >= 0px && screen-y + row-h <= flick.height {
-                flick.content-y = clamp(screen-y - top, -max-offset, 0px);
-            } else if top < -flick.content-y || top + row-h > -flick.content-y + flick.height {
-                flick.content-y = -clamp(top + row-h / 2 - flick.height / 2, 0px, max-offset);
             }
         }
     }

@@ -433,25 +433,12 @@ pub(crate) fn apply_query(
         }
     };
     match scroll {
-        Some(Scroll::Top) => {
-            window.set_scroll_to_top(true);
-            window.set_scroll_to_saved(false);
-            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
-        }
-        Some(Scroll::Restore(saved_y)) => {
-            window.set_scroll_to_top(false);
-            window.set_scroll_to_saved(true);
-            window.set_scroll_saved_y(saved_y);
-            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
-        }
-        Some(Scroll::Row { from, to }) => {
-            window.set_scroll_to_top(false);
-            window.set_scroll_to_saved(false);
-            window
-                .set_scroll_from_row(from.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)));
-            window.set_scroll_to_row(i32::try_from(to).unwrap_or(i32::MAX));
-            window.set_scroll_to_request(window.get_scroll_to_request() + 1);
-        }
+        Some(Scroll::Top) => window.invoke_scroll_list_to_top(),
+        Some(Scroll::Restore(saved_y)) => window.invoke_scroll_list_to_saved(saved_y),
+        Some(Scroll::Row { from, to }) => window.invoke_scroll_list_to_row(
+            i32::try_from(to).unwrap_or(i32::MAX),
+            from.map_or(-1, |row| i32::try_from(row).unwrap_or(i32::MAX)),
+        ),
         None => {}
     }
 }
@@ -467,7 +454,7 @@ pub(crate) fn wire_search(
         let weak = window.as_weak();
         move || {
             if let Some(window) = weak.upgrade() {
-                window.set_search_focus_request(window.get_search_focus_request() + 1);
+                window.invoke_focus_search();
             }
         }
     });
@@ -519,9 +506,7 @@ pub(crate) fn wire_search(
             }
             let anchor = i32::try_from(edit.anchor).unwrap_or(i32::MAX);
             let cursor = i32::try_from(edit.cursor).unwrap_or(i32::MAX);
-            window.set_search_selection_anchor(anchor);
-            window.set_search_selection_cursor(cursor);
-            window.set_search_selection_request(window.get_search_selection_request() + 1);
+            window.invoke_set_search_selection(anchor, cursor);
         }
     });
 
@@ -725,7 +710,7 @@ fn handle_search_event(
             if let Some(window) = weak.upgrade()
                 && window.get_search_field_focused()
             {
-                window.set_search_blur_request(window.get_search_blur_request() + 1);
+                window.invoke_blur_search();
                 return true;
             }
         }
@@ -745,7 +730,7 @@ fn blur_search_outside(window: &AppWindow, cursor: (f64, f64)) {
     let right = left + f64::from(window.get_search_width());
     let bottom = top + f64::from(window.get_search_height());
     if x < left || x > right || y < top || y > bottom {
-        window.set_search_blur_request(window.get_search_blur_request() + 1);
+        window.invoke_blur_search();
     }
 }
 
