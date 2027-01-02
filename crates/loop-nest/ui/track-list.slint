@@ -18,6 +18,9 @@ export component TrackList inherits Rectangle {
     callback scrolled();
 
     property <length> row-height: 26px;
+    // The height the window sizes itself around: nine rows
+    // visible. The list itself stretches with the window.
+    preferred-height: 9 * root.row-height;
 
     // Scroll commands from the root (driven from Rust when
     // the search filter changes): to the top (a filter was

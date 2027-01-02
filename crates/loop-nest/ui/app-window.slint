@@ -21,10 +21,20 @@ export component AppWindow inherits Window {
     default-font-size: root.ui-font-size;
     background: Palette.background;
     min-width: 300px;
-    min-height: 340px;
     preferred-width: 300px;
-    preferred-height: 340px;
     max-width: 480px;
+    // The window's natural height is the sum of its parts:
+    // the toolbar, the track list's preferred rows, and the
+    // player area. Growing any part grows the window's
+    // minimum and initial height with it, instead of
+    // squeezing the list.
+    property <length> natural-height: toolbar.preferred-height + track-list.preferred-height + player-area.preferred-height;
+    min-height: root.natural-height;
+    preferred-height: root.natural-height;
+    // For clamping a restored height that predates a taller
+    // part (the window manager does not enforce the minimum
+    // on every platform).
+    out property <length> min-window-height: root.natural-height;
     forward-focus: key-scope;
 
     in property <string> ui-font-family: "Menlo";

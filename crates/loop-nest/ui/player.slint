@@ -35,7 +35,7 @@ export component PlayerPill inherits Island {
     callback reset-pitch();
     callback seek(position: float);
 
-    height: 40px;
+    height: layout.preferred-height;
 
     // Close either popup: the main window's Ctrl-[ reaches
     // here when focus has left the popup (for example after
@@ -52,11 +52,11 @@ export component PlayerPill inherits Island {
         return "\{minutes}:\{seconds < 10 ? "0" : ""}\{seconds}";
     }
 
-    HorizontalLayout {
+    layout := HorizontalLayout {
         padding-left: 7px;
         padding-right: 7px;
         padding-top: 7px;
-        padding-bottom: 5px;
+        padding-bottom: 7px;
 
         IconButton {
             icon-size: 15px;

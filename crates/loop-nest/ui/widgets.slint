@@ -5,6 +5,7 @@ import { Actions } from "actions.slint";
 // the openers, the search field, and the player. The search
 // pill overrides the border while it has the focus.
 export component Island inherits Rectangle {
+    preferred-height: self.height;
     background: Palette.background-deep;
     border-width: 1px;
     border-color: Palette.border-subtle;
@@ -21,6 +22,8 @@ export component RoundButton inherits Rectangle {
 
     width: root.size;
     height: root.size;
+    preferred-width: root.size;
+    preferred-height: root.size;
     border-radius: self.width / 2;
     background: touch.has-hover ? Palette.surface : transparent;
 
@@ -50,6 +53,8 @@ export component IconButton inherits Rectangle {
 
     width: root.size;
     height: root.size;
+    preferred-width: root.size;
+    preferred-height: root.size;
     border-radius: self.width / 2;
     background: touch.has-hover && root.enabled ? Palette.overlay.with-alpha(0.15) : transparent;
     opacity: root.enabled ? 1 : 0.4;

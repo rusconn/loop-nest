@@ -50,9 +50,10 @@ pub(crate) fn wire_window_geometry(
     let Some(geometry) = controller.borrow().window_geometry() else {
         return restorer;
     };
-    window
-        .window()
-        .set_size(slint::LogicalSize::new(geometry.width, geometry.height));
+    window.window().set_size(slint::LogicalSize::new(
+        geometry.width,
+        geometry.height.max(window.get_min_window_height()),
+    ));
     restorer.pending.set(Some(geometry));
 
     // The position must be set once the window exists: before
