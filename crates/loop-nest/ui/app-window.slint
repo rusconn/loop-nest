@@ -1,7 +1,7 @@
 import { Palette } from "theme.slint";
 import { ShortcutKeys } from "shortcuts.slint";
 import { TrackList, TrackRow } from "track-list.slint";
-import { PlayerPill } from "player.slint";
+import { Player } from "player.slint";
 import { Toolbar } from "toolbar.slint";
 import { Notice, DropOverlay } from "overlays.slint";
 
@@ -28,7 +28,7 @@ export component AppWindow inherits Window {
     // player area. Growing any part grows the window's
     // minimum and initial height with it, instead of
     // squeezing the list.
-    property <length> natural-height: toolbar.preferred-height + track-list.preferred-height + player-area.preferred-height;
+    property <length> natural-height: toolbar.preferred-height + track-list.preferred-height + player.preferred-height;
     min-height: root.natural-height;
     preferred-height: root.natural-height;
     // For clamping a restored height that predates a taller
@@ -148,14 +148,7 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
             }
 
-            player-area := VerticalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 6px;
-                padding-bottom: 10px;
-
-                player := PlayerPill { }
-            }
+            player := Player { }
         }
     }
 
@@ -164,7 +157,7 @@ export component AppWindow inherits Window {
         width: parent.width - 32px;
         // Above the player pill (and the seek bubble,
         // which reaches into the pill).
-        y: player-area.y + player.y - self.height - 16px;
+        y: player.y + player.pill-top - self.height - 16px;
     }
 
     if root.drop-hover: DropOverlay { }

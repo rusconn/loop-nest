@@ -9,7 +9,7 @@ import { SliderPopup } from "slider-popup.slint";
 // the pointer is over the seek bar a bubble above the knob
 // shows the knob's time (the current position, or the drag
 // target while seeking).
-export component PlayerPill inherits Island {
+component PlayerPill inherits Island {
     in property <bool> playing: false;
     in property <bool> has-track: false;
     in property <bool> muted: false;
@@ -192,4 +192,45 @@ export component PlayerPill inherits Island {
             commands: "M 0 0 L 10 0 L 5 6 Z";
         }
     }
+}
+
+// The player area: the pill with its surrounding margins,
+// mirroring the toolbar's shape (a region component the
+// window simply stacks). The pill's interface is aliased
+// through, so the window talks to the area as a whole.
+export component Player inherits VerticalLayout {
+    in property <bool> playing <=> pill.playing;
+    in property <bool> has-track <=> pill.has-track;
+    in property <bool> muted <=> pill.muted;
+    in-out property <float> position <=> pill.position;
+    in property <float> duration <=> pill.duration;
+    in property <float> loop-start <=> pill.loop-start;
+    in property <float> loop-end <=> pill.loop-end;
+    in-out property <bool> seeking <=> pill.seeking;
+    in-out property <float> volume <=> pill.volume;
+    in-out property <float> pitch <=> pill.pitch;
+    in-out property <bool> adjusting <=> pill.adjusting;
+    out property <length> seek-track-width: pill.seek-track-width;
+    out property <bool> seek-hovered: pill.seek-hovered;
+    // The pill's top edge within the area, for placing the
+    // notice above it.
+    out property <length> pill-top: pill.y;
+
+    callback volume-changed <=> pill.volume-changed;
+    callback volume-released <=> pill.volume-released;
+    callback pitch-changed <=> pill.pitch-changed;
+    callback pitch-released <=> pill.pitch-released;
+    callback reset-pitch <=> pill.reset-pitch;
+    callback seek <=> pill.seek;
+
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 6px;
+    padding-bottom: 10px;
+
+    public function close-popups() {
+        pill.close-popups();
+    }
+
+    pill := PlayerPill { }
 }
