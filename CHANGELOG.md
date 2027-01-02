@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The fingerprint and loudness caches now live in separate files (fingerprints.json and loudness.json) instead of one cache.json; existing caches are rebuilt silently
+
 ### Removed
 
 - Migration of a version 1 tracks.json (the format before v0.2.0): it is now moved aside to tracks.json.bak instead of being read

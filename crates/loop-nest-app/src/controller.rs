@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use loop_nest_audio::{Error, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, FontConfig, LoudnessRecord, Notice, StateStore, TracksStore, UiConfig,
-    WindowGeometry, app_paths,
+    CacheStore, ConfigStore, FingerprintRecord, FontConfig, LoudnessRecord, Notice, StateStore,
+    TracksStore, UiConfig, WindowGeometry, app_paths,
 };
 
 use crate::{
@@ -20,7 +20,8 @@ pub struct Controller {
     config: ConfigStore,
     tracks: TracksStore,
     state: StateStore,
-    cache: CacheStore,
+    fingerprints: CacheStore<FingerprintRecord>,
+    loudness: CacheStore<LoudnessRecord>,
     notices: Vec<Notice>,
     library: Library,
     playback: Playback,
@@ -36,14 +37,16 @@ impl Controller {
         let (config, config_notices) = ConfigStore::load(&paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
         let state = StateStore::load(paths.state_file);
-        let cache = CacheStore::load(paths.cache_file);
+        let fingerprints = CacheStore::load(paths.fingerprints_file);
+        let loudness = CacheStore::load(paths.loudness_file);
         let mut notices = config_notices;
         notices.extend(tracks_notice);
         let mut controller = Self {
             config,
             tracks,
             state,
-            cache,
+            fingerprints,
+            loudness,
             notices,
             library: Library::default(),
             playback: Playback::new(),
@@ -51,7 +54,7 @@ impl Controller {
         };
         let stored = controller.state.state.library.clone();
         if !stored.is_empty() {
-            let fingerprints = controller.cache.cache.fingerprints.clone();
+            let fingerprints = controller.fingerprints.entries.clone();
             controller.library.restore(stored, fingerprints);
         }
         Some(controller)
@@ -126,7 +129,7 @@ impl Controller {
         self.flush_deferred();
         let outcome = self
             .library
-            .open_paths(paths, || self.cache.cache.fingerprints.clone());
+            .open_paths(paths, || self.fingerprints.entries.clone());
         self.on_open(outcome);
     }
 
@@ -140,7 +143,7 @@ impl Controller {
     /// registered.
     pub fn open_folder(&mut self, root: &Path) {
         self.flush_deferred();
-        let fingerprints = self.cache.cache.fingerprints.clone();
+        let fingerprints = self.fingerprints.entries.clone();
         let outcome = self.library.open_folder(root, fingerprints);
         self.on_open(outcome);
     }
@@ -155,12 +158,12 @@ impl Controller {
     /// Returns whether the library changed, and, when the job
     /// completes, how many of its files could not be loaded.
     pub fn poll_scan(&mut self) -> (bool, Option<usize>) {
-        let outcome = self.library.poll(|| self.cache.cache.fingerprints.clone());
+        let outcome = self.library.poll(|| self.fingerprints.entries.clone());
         for (key, record) in outcome.fingerprint_updates {
-            self.cache.cache.fingerprints.insert(key, record);
+            self.fingerprints.entries.insert(key, record);
         }
         if let Some(paths) = outcome.persist_paths {
-            self.cache.save();
+            self.fingerprints.save();
             self.state.state.library = paths;
             self.state.save();
         }
@@ -203,7 +206,7 @@ impl Controller {
         let Some(track) = self.library.get(index).cloned() else {
             return Ok(());
         };
-        let record = self.cache.cache.loudness.get(&track.id).copied();
+        let record = self.loudness.entries.get(&track.id).copied();
         let gain = self.gain_for(record);
         let settings = self.settings_for(&track);
         let resampling = self.config.config.audio.resampling();
@@ -228,9 +231,9 @@ impl Controller {
         );
         if !records.is_empty() {
             for (id, record) in records {
-                self.cache.cache.loudness.insert(id, record);
+                self.loudness.entries.insert(id, record);
             }
-            self.cache.save();
+            self.loudness.save();
         }
         error
     }
@@ -442,7 +445,8 @@ mod tests {
             config: ConfigStore::load(Path::new("/nonexistent/config.toml")).0,
             tracks,
             state,
-            cache: CacheStore::load(PathBuf::from("/nonexistent/cache.json")),
+            fingerprints: CacheStore::load(PathBuf::from("/nonexistent/fingerprints.json")),
+            loudness: CacheStore::load(PathBuf::from("/nonexistent/loudness.json")),
             notices: Vec::new(),
             library: Library::from_tracks(vec![track("0123456789abcdef")]),
             playback: Playback::new(),

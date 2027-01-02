@@ -1,36 +1,28 @@
-//! `cache.json`: regenerable caches, kept apart from state so
-//! deleting them only costs recomputation.
+//! Regenerable caches, one file per kind, kept apart from state
+//! so deleting them only costs recomputation.
 
 use std::{collections::BTreeMap, path::PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{
-    fileio,
-    state::{FingerprintRecord, LoudnessRecord},
-};
+use crate::fileio;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Cache {
-    pub fingerprints: BTreeMap<String, FingerprintRecord>,
-    pub loudness: BTreeMap<String, LoudnessRecord>,
-}
-
-pub struct CacheStore {
+/// A map-shaped cache file: fingerprints keyed by path, or
+/// loudness records keyed by fingerprint.
+pub struct CacheStore<T> {
     path: PathBuf,
-    pub cache: Cache,
+    pub entries: BTreeMap<String, T>,
 }
 
-impl CacheStore {
+impl<T: Serialize + DeserializeOwned> CacheStore<T> {
     #[must_use]
     pub fn load(path: PathBuf) -> Self {
-        let cache = fileio::load_json(&path);
-        Self { path, cache }
+        let entries = fileio::load_json(&path);
+        Self { path, entries }
     }
 
     pub fn save(&self) {
-        fileio::save_json(&self.path, &self.cache);
+        fileio::save_json(&self.path, &self.entries);
     }
 }
 
@@ -39,22 +31,23 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::state::LoudnessRecord;
 
     #[test]
-    fn corrupt_file_means_defaults() {
+    fn corrupt_file_means_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("cache.json");
+        let path = dir.path().join("loudness.json");
         fs::write(&path, "garbage").unwrap();
-        let store = CacheStore::load(path);
-        assert_eq!(store.cache, Cache::default());
+        let store = CacheStore::<LoudnessRecord>::load(path);
+        assert!(store.entries.is_empty());
     }
 
     #[test]
-    fn round_trip_preserves_cache() {
+    fn round_trip_preserves_entries() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("cache.json");
-        let mut store = CacheStore::load(path.clone());
-        store.cache.loudness.insert(
+        let path = dir.path().join("loudness.json");
+        let mut store = CacheStore::<LoudnessRecord>::load(path.clone());
+        store.entries.insert(
             "0123456789abcdef".to_owned(),
             LoudnessRecord {
                 lufs: -18.0,
@@ -63,7 +56,7 @@ mod tests {
         );
         store.save();
 
-        let loaded = CacheStore::load(path);
-        assert_eq!(loaded.cache, store.cache);
+        let loaded = CacheStore::<LoudnessRecord>::load(path);
+        assert_eq!(loaded.entries, store.entries);
     }
 }

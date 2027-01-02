@@ -31,7 +31,8 @@ pub(super) fn xdg_paths(
         config_file: config_dir.join("config.toml"),
         tracks_file: config_dir.join("tracks.json"),
         state_file: state_dir.join("state.json"),
-        cache_file: cache_dir.join("cache.json"),
+        fingerprints_file: cache_dir.join("fingerprints.json"),
+        loudness_file: cache_dir.join("loudness.json"),
     })
 }
 
@@ -65,8 +66,12 @@ mod tests {
             PathBuf::from("/home/u/.local/state/loop-nest/state.json")
         );
         assert_eq!(
-            paths.cache_file,
-            PathBuf::from("/home/u/.cache/loop-nest/cache.json")
+            paths.fingerprints_file,
+            PathBuf::from("/home/u/.cache/loop-nest/fingerprints.json")
+        );
+        assert_eq!(
+            paths.loudness_file,
+            PathBuf::from("/home/u/.cache/loop-nest/loudness.json")
         );
     }
 
@@ -88,8 +93,8 @@ mod tests {
             PathBuf::from("/state/loop-nest/state.json")
         );
         assert_eq!(
-            paths.cache_file,
-            PathBuf::from("/cache/loop-nest/cache.json")
+            paths.fingerprints_file,
+            PathBuf::from("/cache/loop-nest/fingerprints.json")
         );
     }
 
