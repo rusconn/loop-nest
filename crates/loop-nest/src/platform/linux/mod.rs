@@ -110,3 +110,7 @@ pub(crate) fn set_window_icon(window: &crate::AppWindow) {
 
     window.set_window_icon(window.global::<crate::LinuxIcon>().get_icon());
 }
+
+/// Only macOS quits without a close request (Cmd+Q), so
+/// only there is a termination hook needed.
+pub(crate) fn on_terminate(_callback: impl Fn() + 'static) {}

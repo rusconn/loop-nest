@@ -90,7 +90,6 @@ fn main() -> Result<(), slint::PlatformError> {
         model: model.clone(),
         media,
         notifier: notifier.clone(),
-        restorer: restorer.clone(),
         wake_pending: Arc::new(AtomicBool::new(false)),
     });
 
@@ -112,8 +111,23 @@ fn main() -> Result<(), slint::PlatformError> {
 
     wire::wire_drop(&window, &controller, &model, &restorer, &tick);
 
-    tick.run();
+    {
+        let controller = controller.clone();
+        let weak = window.as_weak();
+        let restorer = restorer.clone();
+        platform::on_terminate(move || {
+            if !restorer.is_pending()
+                && let Some(window) = weak.upgrade()
+            {
+                controller
+                    .borrow_mut()
+                    .set_window_geometry(geometry::current_window_geometry(&window));
+            }
+            controller.borrow_mut().flush_deferred();
+        });
+    }
 
+    tick.run();
     let result = window.run();
     // Keyboard steps taken just before the quit still land.
     controller.borrow_mut().flush_deferred();

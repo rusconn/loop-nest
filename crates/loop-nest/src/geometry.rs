@@ -12,8 +12,8 @@ use loop_nest_store::WindowGeometry;
 use crate::AppWindow;
 
 // Restores the saved window geometry and saves the final one
-// when the window closes (the periodic sync saves it too, so a
-// crash loses at most the last moments).
+// when the window closes; quitting the app saves it through
+// the termination hook instead (see platform::on_terminate).
 pub(crate) fn wire_window_geometry(
     window: &AppWindow,
     controller: &Rc<RefCell<Controller>>,

@@ -51,3 +51,67 @@ fn match_title_bar_to_background(window: &slint::Window) {
     }
 }
 pub(crate) fn set_window_icon(_window: &crate::AppWindow) {}
+
+/// Run `callback` when the app is about to terminate.
+/// Quitting (Cmd+Q, the Dock, logout) goes through
+/// `NSApplication`'s `terminate:`, which neither asks the
+/// window to close nor returns from the event loop, so
+/// this notification is the last chance to save state.
+#[allow(unexpected_cfgs)] // objc 0.2 macros test cfg(cargo-clippy)
+pub(crate) fn on_terminate(callback: impl Fn() + 'static) {
+    use std::cell::RefCell;
+
+    use objc::{
+        class,
+        declare::ClassDecl,
+        msg_send,
+        runtime::{Object, Sel},
+        sel, sel_impl,
+    };
+
+    // The notification arrives on the main thread, where
+    // the callback's Rc state lives.
+    thread_local! {
+        static CALLBACK: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    }
+    extern "C" fn will_terminate(_this: &Object, _sel: Sel, _notification: *mut Object) {
+        CALLBACK.with(|slot| {
+            if let Some(callback) = slot.borrow().as_ref() {
+                callback();
+            }
+        });
+    }
+
+    let already = CALLBACK.with(|slot| slot.borrow().is_some());
+    if already {
+        return;
+    }
+    CALLBACK.with(|slot| *slot.borrow_mut() = Some(Box::new(callback)));
+
+    unsafe {
+        let Some(mut decl) = ClassDecl::new("LoopNestTerminateObserver", class!(NSObject)) else {
+            return;
+        };
+        decl.add_method(
+            sel!(willTerminate:),
+            will_terminate as extern "C" fn(&Object, Sel, *mut Object),
+        );
+        let observer_class = decl.register();
+        // Leaked on purpose: the observer lives as long as
+        // the app does.
+        let observer: *mut Object = msg_send![observer_class, alloc];
+        let observer: *mut Object = msg_send![observer, init];
+        let center: *mut Object = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let name: *mut Object = msg_send![
+            class!(NSString),
+            stringWithUTF8String: c"NSApplicationWillTerminateNotification".as_ptr()
+        ];
+        let _: () = msg_send![
+            center,
+            addObserver: observer
+            selector: sel!(willTerminate:)
+            name: name
+            object: std::ptr::null_mut::<Object>()
+        ];
+    }
+}

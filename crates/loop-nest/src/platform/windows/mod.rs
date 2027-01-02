@@ -320,3 +320,7 @@ fn set_window_icons(window: &slint::Window) {
     }
 }
 pub(crate) fn set_window_icon(_window: &crate::AppWindow) {}
+
+/// Only macOS quits without a close request (Cmd+Q), so
+/// only there is a termination hook needed.
+pub(crate) fn on_terminate(_callback: impl Fn() + 'static) {}
