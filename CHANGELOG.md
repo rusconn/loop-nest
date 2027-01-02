@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The fingerprint and loudness caches now live in separate files (fingerprints.json and loudness.json) instead of one cache.json; existing caches are rebuilt silently
 - The registered library and the window geometry now live in separate files (library.json and window.json) instead of one state.json; on first launch after upgrading, the library starts empty and the window position resets
+- config.toml sections moved: [loudness] is now [audio.normalization], [font] is now [ui.font], ui.icon_style is now [ui.icon] style, and audio.resampling is now [audio.resampling] method; the old keys are reported as unknown and no longer apply
 
 ### Removed
 

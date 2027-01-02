@@ -57,7 +57,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.set_ui_font_weight(font.weight as i32);
         window
             .global::<Icons>()
-            .set_line(controller.ui_config().icon_style == "line");
+            .set_line(controller.ui_config().icon.style == "line");
     }
 
     platform::set_window_icon(&window);

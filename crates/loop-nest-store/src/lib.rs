@@ -10,7 +10,10 @@ mod state;
 mod tracks;
 
 pub use cache::CacheStore;
-pub use config::{AudioConfig, Config, ConfigStore, FontConfig, LoudnessConfig, UiConfig};
+pub use config::{
+    AudioConfig, Config, ConfigStore, FontConfig, IconConfig, NormalizationConfig,
+    ResamplingConfig, UiConfig,
+};
 pub use notice::Notice;
 pub use paths::{AppPaths, app_paths};
 pub use state::{

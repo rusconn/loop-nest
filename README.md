@@ -101,22 +101,22 @@ App-wide settings. Read at startup; restart LoopNest to apply changes. Write onl
 Default values:
 
 ```toml
-[loudness]
+[audio.normalization]
 enabled = true
 target_lufs = -16.0 # clamped to [-24, -10]
 
-[font]
+[audio.resampling]
+method = "linear" # or "sinc" for higher quality at higher CPU cost
+
+[ui.font]
 # family = "Menlo" # macOS
 # family = "Consolas" # Windows
 # family = "DejaVu Sans Mono" # Linux
 size = 12.0 # clamped to [10, 14]
 weight = 600 # clamped to [100, 900]
 
-[ui]
-icon_style = "fill" # or "line" for outline icons
-
-[audio]
-resampling = "linear" # or "sinc" for higher quality at higher CPU cost
+[ui.icon]
+style = "fill" # or "line" for outline icons
 ```
 
 ### tracks.json

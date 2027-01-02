@@ -77,7 +77,7 @@ impl Controller {
     }
 
     pub fn font_config(&self) -> &FontConfig {
-        &self.config.config.font
+        &self.config.config.ui.font
     }
 
     #[must_use]
@@ -184,7 +184,7 @@ impl Controller {
     /// normalization disabled the gain is unity and nothing is
     /// measured, cached or not.
     fn gain_for(&self, record: Option<LoudnessRecord>) -> Option<f64> {
-        let loudness = &self.config.config.loudness;
+        let loudness = &self.config.config.audio.normalization;
         if !loudness.enabled {
             return Some(1.0);
         }
@@ -212,7 +212,7 @@ impl Controller {
         let record = self.loudness.entries.get(&track.id).copied();
         let gain = self.gain_for(record);
         let settings = self.settings_for(&track);
-        let resampling = self.config.config.audio.resampling();
+        let resampling = self.config.config.audio.resampling.method();
         self.playback
             .select(index, track, gain, settings, resampling)
     }
@@ -223,8 +223,8 @@ impl Controller {
     /// fails.
     pub fn poll_pending_measurements(&mut self) -> Option<Error> {
         let current_id = self.current_id().map(str::to_owned);
-        let target_lufs = self.config.config.loudness.target_lufs;
-        let resampling = self.config.config.audio.resampling();
+        let target_lufs = self.config.config.audio.normalization.target_lufs;
+        let resampling = self.config.config.audio.resampling.method();
         let tracks = &self.tracks;
         let (records, error) = self.playback.poll_measurements(
             current_id.as_deref(),
@@ -477,12 +477,12 @@ mod tests {
         };
 
         assert_eq!(controller.gain_for(None), None, "measurement needed");
-        controller.config.config.loudness.enabled = false;
+        controller.config.config.audio.normalization.enabled = false;
         assert_eq!(controller.gain_for(None), Some(1.0));
         assert_eq!(controller.gain_for(Some(record)), Some(1.0));
 
-        controller.config.config.loudness.enabled = true;
-        controller.config.config.loudness.target_lufs = -14.0;
+        controller.config.config.audio.normalization.enabled = true;
+        controller.config.config.audio.normalization.target_lufs = -14.0;
         let gain = controller.gain_for(Some(record)).unwrap();
         assert!((gain - 10f64.powf(-6.0 / 20.0)).abs() < 1e-12);
     }

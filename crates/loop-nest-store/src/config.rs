@@ -19,15 +19,48 @@ pub struct ConfigStore {
 /// never the whole file; only a syntax error does that.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Config {
-    pub loudness: LoudnessConfig,
-    pub font: FontConfig,
     pub audio: AudioConfig,
     pub ui: UiConfig,
 }
 
+/// Audio playback settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AudioConfig {
+    pub normalization: NormalizationConfig,
+    pub resampling: ResamplingConfig,
+}
+
+/// Resampling settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResamplingConfig {
+    /// The resampling method used for pitch changes and
+    /// sample-rate conversion: `"linear"` or `"sinc"`. Kept as
+    /// text so an unknown value can be reported and fall back
+    /// instead of failing the whole parse; load normalizes it
+    /// to a known value.
+    pub method: String,
+}
+
+impl ResamplingConfig {
+    /// The parsed method. Load has already normalized the text,
+    /// so this only falls back for a hand-built config.
+    #[must_use]
+    pub fn method(&self) -> Resampling {
+        self.method.parse().unwrap_or_default()
+    }
+}
+
+impl Default for ResamplingConfig {
+    fn default() -> Self {
+        Self {
+            method: default_resampling(),
+        }
+    }
+}
+
 /// Loudness normalization settings.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LoudnessConfig {
+pub struct NormalizationConfig {
     /// Measure each track on first play and level it to
     /// `target_lufs`. When false, tracks play at their own level
     /// and no measurement happens.
@@ -37,19 +70,26 @@ pub struct LoudnessConfig {
     pub target_lufs: f64,
 }
 
-impl LoudnessConfig {
+impl NormalizationConfig {
     pub const DEFAULT_TARGET_LUFS: f64 = -16.0;
     pub const MIN_TARGET_LUFS: f64 = -24.0;
     pub const MAX_TARGET_LUFS: f64 = -10.0;
 }
 
-impl Default for LoudnessConfig {
+impl Default for NormalizationConfig {
     fn default() -> Self {
         Self {
             enabled: true,
             target_lufs: Self::DEFAULT_TARGET_LUFS,
         }
     }
+}
+
+/// UI appearance settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UiConfig {
+    pub font: FontConfig,
+    pub icon: IconConfig,
 }
 
 /// UI font settings. The whole UI uses one font, so these replace
@@ -89,46 +129,18 @@ impl Default for FontConfig {
     }
 }
 
-/// Audio playback settings.
+/// Icon settings.
 #[derive(Debug, Clone, PartialEq)]
-pub struct AudioConfig {
-    /// The resampling used for pitch changes and sample-rate
-    /// conversion: `"linear"` or `"sinc"`. Kept as text so an
-    /// unknown value can be reported and fall back instead of
-    /// failing the whole parse; load normalizes it to a known
-    /// value.
-    pub resampling: String,
-}
-
-impl AudioConfig {
-    /// The parsed resampling. Load has already normalized the
-    /// text, so this only falls back for a hand-built config.
-    #[must_use]
-    pub fn resampling(&self) -> Resampling {
-        self.resampling.parse().unwrap_or_default()
-    }
-}
-
-impl Default for AudioConfig {
-    fn default() -> Self {
-        Self {
-            resampling: default_resampling(),
-        }
-    }
-}
-
-/// UI appearance settings.
-#[derive(Debug, Clone, PartialEq)]
-pub struct UiConfig {
+pub struct IconConfig {
     /// The icon style: `"fill"` or `"line"`. Kept as text like
     /// the resampling name; load normalizes it to a known value.
-    pub icon_style: String,
+    pub style: String,
 }
 
-impl Default for UiConfig {
+impl Default for IconConfig {
     fn default() -> Self {
         Self {
-            icon_style: "fill".to_owned(),
+            style: "fill".to_owned(),
         }
     }
 }
@@ -187,79 +199,83 @@ fn extract(
     let mut config = Config::default();
     let mut take = Take { path, notices };
 
-    let mut loudness = take.table(&mut table, "loudness");
+    let mut audio = take.table(&mut table, "audio", "audio");
+    let mut normalization = take.table(&mut audio, "normalization", "audio.normalization");
     if let Some(enabled) = take.value(
-        &mut loudness,
+        &mut normalization,
         "enabled",
-        "loudness.enabled",
+        "audio.normalization.enabled",
         "true",
         toml::Value::as_bool,
     ) {
-        config.loudness.enabled = enabled;
+        config.audio.normalization.enabled = enabled;
     }
     if let Some(target) = take.value(
-        &mut loudness,
+        &mut normalization,
         "target_lufs",
-        "loudness.target_lufs",
-        &LoudnessConfig::DEFAULT_TARGET_LUFS.to_string(),
+        "audio.normalization.target_lufs",
+        &NormalizationConfig::DEFAULT_TARGET_LUFS.to_string(),
         as_f64,
     ) {
-        config.loudness.target_lufs = target;
+        config.audio.normalization.target_lufs = target;
     }
 
-    let mut font = take.table(&mut table, "font");
+    let mut resampling = take.table(&mut audio, "resampling", "audio.resampling");
+    if let Some(method) = take.value(
+        &mut resampling,
+        "method",
+        "audio.resampling.method",
+        Resampling::default().as_str(),
+        |v| v.as_str().map(str::to_owned),
+    ) {
+        config.audio.resampling.method = method;
+    }
+
+    let mut ui = take.table(&mut table, "ui", "ui");
+    let mut font = take.table(&mut ui, "font", "ui.font");
     if let Some(family) = take.value(
         &mut font,
         "family",
-        "font.family",
+        "ui.font.family",
         "the platform default",
         |v| v.as_str().map(str::to_owned),
     ) {
-        config.font.family = Some(family);
+        config.ui.font.family = Some(family);
     }
     if let Some(size) = take.value(
         &mut font,
         "size",
-        "font.size",
+        "ui.font.size",
         &FontConfig::DEFAULT_SIZE.to_string(),
         as_f64,
     ) {
-        config.font.size = size;
+        config.ui.font.size = size;
     }
     if let Some(weight) = take.value(
         &mut font,
         "weight",
-        "font.weight",
+        "ui.font.weight",
         &FontConfig::DEFAULT_WEIGHT.to_string(),
         toml::Value::as_integer,
     ) {
-        config.font.weight = weight;
+        config.ui.font.weight = weight;
     }
 
-    let mut audio = take.table(&mut table, "audio");
-    if let Some(resampling) = take.value(
-        &mut audio,
-        "resampling",
-        "audio.resampling",
-        Resampling::default().as_str(),
-        |v| v.as_str().map(str::to_owned),
-    ) {
-        config.audio.resampling = resampling;
-    }
-
-    let mut ui = take.table(&mut table, "ui");
-    if let Some(icon_style) = take.value(&mut ui, "icon_style", "ui.icon_style", "fill", |v| {
+    let mut icon = take.table(&mut ui, "icon", "ui.icon");
+    if let Some(style) = take.value(&mut icon, "style", "ui.icon.style", "fill", |v| {
         v.as_str().map(str::to_owned)
     }) {
-        config.ui.icon_style = icon_style;
+        config.ui.icon.style = style;
     }
 
     // Whatever is left over is unknown to this build; report
     // the keys (top level first, then per table) and drop them.
     let mut unknown: Vec<String> = table.keys().cloned().collect();
     for (name, leftover) in [
-        ("loudness", loudness),
-        ("font", font),
+        ("audio.normalization", normalization),
+        ("audio.resampling", resampling),
+        ("ui.font", font),
+        ("ui.icon", icon),
         ("audio", audio),
         ("ui", ui),
     ] {
@@ -277,11 +293,11 @@ struct Take<'a> {
 impl Take<'_> {
     /// Take a known table out of the top level. A non-table
     /// value under its name is reported and the defaults apply.
-    fn table(&mut self, table: &mut toml::Table, name: &str) -> toml::Table {
+    fn table(&mut self, table: &mut toml::Table, name: &str, dotted: &str) -> toml::Table {
         match table.remove(name) {
             Some(toml::Value::Table(inner)) => inner,
             Some(value) => {
-                invalid(self.path, name, &value, "the defaults", self.notices);
+                invalid(self.path, dotted, &value, "the defaults", self.notices);
                 toml::Table::new()
             }
             None => toml::Table::new(),
@@ -339,88 +355,88 @@ fn adjust_values(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
     // A disabled loudness target is not in use, so adjusting it
     // silently keeps the notice for the launch that enables it.
     adjust_f64(
-        &mut config.loudness.target_lufs,
-        LoudnessConfig::MIN_TARGET_LUFS,
-        LoudnessConfig::MAX_TARGET_LUFS,
-        LoudnessConfig::DEFAULT_TARGET_LUFS,
-        "loudness.target_lufs",
+        &mut config.audio.normalization.target_lufs,
+        NormalizationConfig::MIN_TARGET_LUFS,
+        NormalizationConfig::MAX_TARGET_LUFS,
+        NormalizationConfig::DEFAULT_TARGET_LUFS,
+        "audio.normalization.target_lufs",
         path,
         notices,
-        config.loudness.enabled,
+        config.audio.normalization.enabled,
     );
     adjust_f64(
-        &mut config.font.size,
+        &mut config.ui.font.size,
         FontConfig::MIN_SIZE,
         FontConfig::MAX_SIZE,
         FontConfig::DEFAULT_SIZE,
-        "font.size",
+        "ui.font.size",
         path,
         notices,
         true,
     );
     adjust_i64(
-        &mut config.font.weight,
+        &mut config.ui.font.weight,
         FontConfig::MIN_WEIGHT,
         FontConfig::MAX_WEIGHT,
-        "font.weight",
+        "ui.font.weight",
         path,
         notices,
     );
     adjust_family(config, path, notices);
     adjust_resampling(config, path, notices);
-    adjust_icon_style(config, path, notices);
+    adjust_icon(config, path, notices);
 }
 
 /// An empty family name names no font, so it counts as unset and
 /// the platform default applies. Surrounding whitespace is
 /// trimmed for the same reason: it would only break the lookup.
 fn adjust_family(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
-    let Some(family) = &config.font.family else {
+    let Some(family) = &config.ui.font.family else {
         return;
     };
     let trimmed = family.trim();
     if trimmed.is_empty() {
         notices.push(Notice::ConfigValueInvalid {
             path: path.to_path_buf(),
-            key: "font.family".to_owned(),
+            key: "ui.font.family".to_owned(),
             found: format!("{family:?}"),
             used: "the platform default".to_owned(),
         });
-        config.font.family = None;
+        config.ui.font.family = None;
         return;
     }
     if trimmed != family {
-        config.font.family = Some(trimmed.to_owned());
+        config.ui.font.family = Some(trimmed.to_owned());
     }
 }
 
 /// An unknown resampling name falls back to the default, the
 /// same way an empty font family counts as unset.
 fn adjust_resampling(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
-    if config.audio.resampling.parse::<Resampling>().is_ok() {
+    if config.audio.resampling.method.parse::<Resampling>().is_ok() {
         return;
     }
     notices.push(Notice::ConfigValueInvalid {
         path: path.to_path_buf(),
-        key: "audio.resampling".to_owned(),
-        found: format!("{:?}", config.audio.resampling),
+        key: "audio.resampling.method".to_owned(),
+        found: format!("{:?}", config.audio.resampling.method),
         used: Resampling::default().as_str().to_owned(),
     });
-    config.audio.resampling = default_resampling();
+    config.audio.resampling.method = default_resampling();
 }
 
 /// An unknown icon style falls back to the default.
-fn adjust_icon_style(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
-    if matches!(config.ui.icon_style.as_str(), "fill" | "line") {
+fn adjust_icon(config: &mut Config, path: &Path, notices: &mut Vec<Notice>) {
+    if matches!(config.ui.icon.style.as_str(), "fill" | "line") {
         return;
     }
     notices.push(Notice::ConfigValueInvalid {
         path: path.to_path_buf(),
-        key: "ui.icon_style".to_owned(),
-        found: format!("{:?}", config.ui.icon_style),
+        key: "ui.icon.style".to_owned(),
+        found: format!("{:?}", config.ui.icon.style),
         used: "fill".to_owned(),
     });
-    "fill".clone_into(&mut config.ui.icon_style);
+    "fill".clone_into(&mut config.ui.icon.style);
 }
 
 /// Bring a float setting into range, reporting what changed
@@ -530,35 +546,38 @@ mod tests {
 
     #[test]
     fn loudness_settings_load_with_defaults_for_missing_keys() {
-        let (store, notices, _dir) = load("[loudness]\nenabled = false\n");
+        let (store, notices, _dir) = load("[audio.normalization]\nenabled = false\n");
         assert_eq!(notices, Vec::new());
-        assert!(!store.config.loudness.enabled);
+        assert!(!store.config.audio.normalization.enabled);
         assert_eq!(
-            store.config.loudness.target_lufs,
-            LoudnessConfig::DEFAULT_TARGET_LUFS
+            store.config.audio.normalization.target_lufs,
+            NormalizationConfig::DEFAULT_TARGET_LUFS
         );
 
         // An integer target is accepted as a float.
-        let (store, notices, _dir) = load("[loudness]\ntarget_lufs = -14\n");
+        let (store, notices, _dir) = load("[audio.normalization]\ntarget_lufs = -14\n");
         assert_eq!(notices, Vec::new());
-        assert!(store.config.loudness.enabled);
-        assert_eq!(store.config.loudness.target_lufs, -14.0);
+        assert!(store.config.audio.normalization.enabled);
+        assert_eq!(store.config.audio.normalization.target_lufs, -14.0);
     }
 
     #[test]
     fn unknown_keys_are_reported_and_known_keys_still_apply() {
         let (store, notices, dir) = load(
-            "future_option = 1\n\n[loudness]\nenabled = false\ntaget_lufs = -14.0\n\n[font]\nsize = 14\nfamly = \"Menlo\"\n",
+            "future_option = 1\n\n[audio.normalization]\nenabled = false\ntaget_lufs = -14.0\n\n[ui.font]\nsize = 14\nfamly = \"Menlo\"\n",
         );
-        assert!(!store.config.loudness.enabled, "the known key applies");
+        assert!(
+            !store.config.audio.normalization.enabled,
+            "the known key applies"
+        );
         assert_eq!(
             notices,
             vec![Notice::ConfigUnknownKeys {
                 path: dir.path().join("config.toml"),
                 keys: vec![
                     "future_option".to_owned(),
-                    "loudness.taget_lufs".to_owned(),
-                    "font.famly".to_owned(),
+                    "audio.normalization.taget_lufs".to_owned(),
+                    "ui.font.famly".to_owned(),
                 ],
             }]
         );
@@ -567,13 +586,14 @@ mod tests {
     #[test]
     fn target_lufs_is_clamped_to_the_supported_range() {
         for (written, used) in [(-40.0, -24.0), (18.0, -10.0)] {
-            let (store, notices, dir) = load(&format!("[loudness]\ntarget_lufs = {written}\n"));
-            assert_eq!(store.config.loudness.target_lufs, used);
+            let (store, notices, dir) =
+                load(&format!("[audio.normalization]\ntarget_lufs = {written}\n"));
+            assert_eq!(store.config.audio.normalization.target_lufs, used);
             assert_eq!(
                 notices,
                 vec![Notice::ConfigValueClamped {
                     path: dir.path().join("config.toml"),
-                    key: "loudness.target_lufs".to_owned(),
+                    key: "audio.normalization.target_lufs".to_owned(),
                     found: written.to_string(),
                     used: used.to_string(),
                     min: "-24".to_owned(),
@@ -584,19 +604,21 @@ mod tests {
 
         // The bounds themselves are accepted as written.
         for bound in [-24.0, -10.0] {
-            let (store, notices, _dir) = load(&format!("[loudness]\ntarget_lufs = {bound}\n"));
+            let (store, notices, _dir) =
+                load(&format!("[audio.normalization]\ntarget_lufs = {bound}\n"));
             assert_eq!(notices, Vec::new());
-            assert_eq!(store.config.loudness.target_lufs, bound);
+            assert_eq!(store.config.audio.normalization.target_lufs, bound);
         }
     }
 
     #[test]
     fn non_finite_target_lufs_falls_back_to_the_default() {
         for written in ["nan", "inf", "-inf"] {
-            let (store, notices, _dir) = load(&format!("[loudness]\ntarget_lufs = {written}\n"));
+            let (store, notices, _dir) =
+                load(&format!("[audio.normalization]\ntarget_lufs = {written}\n"));
             assert_eq!(
-                store.config.loudness.target_lufs,
-                LoudnessConfig::DEFAULT_TARGET_LUFS
+                store.config.audio.normalization.target_lufs,
+                NormalizationConfig::DEFAULT_TARGET_LUFS
             );
             assert_eq!(notices.len(), 1);
             assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
@@ -604,42 +626,45 @@ mod tests {
     }
     #[test]
     fn target_adjustment_is_silent_when_normalization_is_disabled() {
-        for (written, used) in [("18", -10.0), ("nan", LoudnessConfig::DEFAULT_TARGET_LUFS)] {
+        for (written, used) in [
+            ("18", -10.0),
+            ("nan", NormalizationConfig::DEFAULT_TARGET_LUFS),
+        ] {
             let (store, notices, _dir) = load(&format!(
-                "[loudness]\nenabled = false\ntarget_lufs = {written}\n"
+                "[audio.normalization]\nenabled = false\ntarget_lufs = {written}\n"
             ));
             assert_eq!(notices, Vec::new());
-            assert_eq!(store.config.loudness.target_lufs, used);
+            assert_eq!(store.config.audio.normalization.target_lufs, used);
         }
     }
     #[test]
     fn font_settings_load_with_defaults_for_missing_keys() {
-        let (store, notices, _dir) = load("[font]\nfamily = \"HackGen\"\n");
+        let (store, notices, _dir) = load("[ui.font]\nfamily = \"HackGen\"\n");
         assert_eq!(notices, Vec::new());
-        assert_eq!(store.config.font.family.as_deref(), Some("HackGen"));
-        assert_eq!(store.config.font.size, FontConfig::DEFAULT_SIZE);
-        assert_eq!(store.config.font.weight, FontConfig::DEFAULT_WEIGHT);
+        assert_eq!(store.config.ui.font.family.as_deref(), Some("HackGen"));
+        assert_eq!(store.config.ui.font.size, FontConfig::DEFAULT_SIZE);
+        assert_eq!(store.config.ui.font.weight, FontConfig::DEFAULT_WEIGHT);
 
         // An integer size is accepted as a float, and a fractional
         // size is kept as written.
-        let (store, notices, _dir) = load("[font]\nsize = 13.5\nweight = 400\n");
+        let (store, notices, _dir) = load("[ui.font]\nsize = 13.5\nweight = 400\n");
         assert_eq!(notices, Vec::new());
-        assert_eq!(store.config.font.family, None);
-        assert_eq!(store.config.font.size, 13.5);
-        assert_eq!(store.config.font.weight, 400);
+        assert_eq!(store.config.ui.font.family, None);
+        assert_eq!(store.config.ui.font.size, 13.5);
+        assert_eq!(store.config.ui.font.weight, 400);
     }
 
     #[test]
     fn font_size_and_weight_are_clamped_to_the_supported_range() {
-        let (store, notices, dir) = load("[font]\nsize = 20\nweight = 1000\n");
-        assert_eq!(store.config.font.size, FontConfig::MAX_SIZE);
-        assert_eq!(store.config.font.weight, FontConfig::MAX_WEIGHT);
+        let (store, notices, dir) = load("[ui.font]\nsize = 20\nweight = 1000\n");
+        assert_eq!(store.config.ui.font.size, FontConfig::MAX_SIZE);
+        assert_eq!(store.config.ui.font.weight, FontConfig::MAX_WEIGHT);
         assert_eq!(
             notices,
             vec![
                 Notice::ConfigValueClamped {
                     path: dir.path().join("config.toml"),
-                    key: "font.size".to_owned(),
+                    key: "ui.font.size".to_owned(),
                     found: "20".to_owned(),
                     used: "14".to_owned(),
                     min: "10".to_owned(),
@@ -647,7 +672,7 @@ mod tests {
                 },
                 Notice::ConfigValueClamped {
                     path: dir.path().join("config.toml"),
-                    key: "font.weight".to_owned(),
+                    key: "ui.font.weight".to_owned(),
                     found: "1000".to_owned(),
                     used: "900".to_owned(),
                     min: "100".to_owned(),
@@ -656,44 +681,44 @@ mod tests {
             ]
         );
 
-        let (store, notices, _dir) = load("[font]\nsize = 8\nweight = 50\n");
-        assert_eq!(store.config.font.size, FontConfig::MIN_SIZE);
-        assert_eq!(store.config.font.weight, FontConfig::MIN_WEIGHT);
+        let (store, notices, _dir) = load("[ui.font]\nsize = 8\nweight = 50\n");
+        assert_eq!(store.config.ui.font.size, FontConfig::MIN_SIZE);
+        assert_eq!(store.config.ui.font.weight, FontConfig::MIN_WEIGHT);
         assert_eq!(notices.len(), 2);
     }
 
     #[test]
     fn non_finite_font_size_falls_back_to_the_default() {
-        let (store, notices, _dir) = load("[font]\nsize = nan\n");
-        assert_eq!(store.config.font.size, FontConfig::DEFAULT_SIZE);
+        let (store, notices, _dir) = load("[ui.font]\nsize = nan\n");
+        assert_eq!(store.config.ui.font.size, FontConfig::DEFAULT_SIZE);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
     }
 
     #[test]
     fn empty_font_family_counts_as_unset() {
-        let (store, notices, _dir) = load("[font]\nfamily = \"  \"\n");
-        assert_eq!(store.config.font.family, None);
+        let (store, notices, _dir) = load("[ui.font]\nfamily = \"  \"\n");
+        assert_eq!(store.config.ui.font.family, None);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
 
-        let (store, notices, _dir) = load("[font]\nfamily = \" Menlo \"\n");
-        assert_eq!(store.config.font.family.as_deref(), Some("Menlo"));
+        let (store, notices, _dir) = load("[ui.font]\nfamily = \" Menlo \"\n");
+        assert_eq!(store.config.ui.font.family.as_deref(), Some("Menlo"));
         assert_eq!(notices, Vec::new());
     }
 
     #[test]
     fn resampling_setting_loads_and_unknown_values_fall_back() {
         let (store, notices, _dir) = load("");
-        assert_eq!(store.config.audio.resampling(), Resampling::Linear);
+        assert_eq!(store.config.audio.resampling.method(), Resampling::Linear);
         assert_eq!(notices, Vec::new());
 
-        let (store, notices, _dir) = load("[audio]\nresampling = \"sinc\"\n");
-        assert_eq!(store.config.audio.resampling(), Resampling::Sinc);
+        let (store, notices, _dir) = load("[audio.resampling]\nmethod = \"sinc\"\n");
+        assert_eq!(store.config.audio.resampling.method(), Resampling::Sinc);
         assert_eq!(notices, Vec::new());
 
-        let (store, notices, _dir) = load("[audio]\nresampling = \"cubic\"\n");
-        assert_eq!(store.config.audio.resampling(), Resampling::Linear);
+        let (store, notices, _dir) = load("[audio.resampling]\nmethod = \"cubic\"\n");
+        assert_eq!(store.config.audio.resampling.method(), Resampling::Linear);
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
     }
@@ -703,12 +728,18 @@ mod tests {
         // weight as a float, enabled as a string: both fall back
         // to their defaults, the rest of the file still applies.
         let (store, notices, _dir) = load(
-            "[loudness]\nenabled = \"false\"\ntarget_lufs = -14.0\n\n[font]\nweight = 600.0\nsize = 14.0\n",
+            "[audio.normalization]\nenabled = \"false\"\ntarget_lufs = -14.0\n\n[ui.font]\nweight = 600.0\nsize = 14.0\n",
         );
-        assert!(store.config.loudness.enabled, "the default applies");
-        assert_eq!(store.config.loudness.target_lufs, -14.0, "known keys apply");
-        assert_eq!(store.config.font.weight, FontConfig::DEFAULT_WEIGHT);
-        assert_eq!(store.config.font.size, 14.0);
+        assert!(
+            store.config.audio.normalization.enabled,
+            "the default applies"
+        );
+        assert_eq!(
+            store.config.audio.normalization.target_lufs, -14.0,
+            "known keys apply"
+        );
+        assert_eq!(store.config.ui.font.weight, FontConfig::DEFAULT_WEIGHT);
+        assert_eq!(store.config.ui.font.size, 14.0);
         assert_eq!(notices.len(), 2);
         assert!(
             notices
@@ -719,9 +750,12 @@ mod tests {
 
     #[test]
     fn a_wrong_typed_table_costs_only_itself() {
-        let (store, notices, _dir) = load("loudness = 5\n\n[font]\nsize = 14.0\n");
-        assert_eq!(store.config.loudness, LoudnessConfig::default());
-        assert_eq!(store.config.font.size, 14.0, "other tables still apply");
+        let (store, notices, _dir) = load("audio = 5\n\n[ui.font]\nsize = 14.0\n");
+        assert_eq!(
+            store.config.audio.normalization,
+            NormalizationConfig::default()
+        );
+        assert_eq!(store.config.ui.font.size, 14.0, "other tables still apply");
         assert_eq!(notices.len(), 1);
         assert!(matches!(notices[0], Notice::ConfigValueInvalid { .. }));
     }
