@@ -188,12 +188,13 @@ pub(crate) fn sync_transport(window: &AppWindow, controller: &Controller) {
     window.set_loop_end(loop_end);
 }
 
-/// The periodic sync: transport display, window geometry, and
-/// media controls. While playing, each tick schedules the next
-/// for the moment the position crosses its next second,
-/// so the seek bar steps and the seconds readout flips on a
-/// regular grid at any pitch instead of stretching and
-/// shrinking with a fixed poll interval.
+/// The periodic sync: transport display and media controls.
+/// While playing, each tick schedules the next for the moment
+/// the position crosses its next second, so the seek bar
+/// steps and the seconds readout flips on a regular grid at
+/// any pitch instead of stretching and shrinking with a fixed
+/// poll interval. While paused nothing is scheduled: actions
+/// and background wakes run the tick directly.
 pub(crate) struct SyncTick {
     pub(crate) timer: Timer,
     pub(crate) window: Weak<AppWindow>,
@@ -231,11 +232,16 @@ impl SyncTick {
             }
             self.media.ensure_controls(&window);
             self.media.sync(&controller);
-            next_sync_delay(&controller)
+            next_sync_delay(&controller, self.media.needs_retry())
         };
-        let tick = self.clone();
-        self.timer
-            .start(TimerMode::SingleShot, delay, move || tick.run());
+        match delay {
+            Some(delay) => {
+                let tick = self.clone();
+                self.timer
+                    .start(TimerMode::SingleShot, delay, move || tick.run());
+            }
+            None => self.timer.stop(),
+        }
     }
 }
 
@@ -272,28 +278,28 @@ pub(crate) fn wake_fn(pending: Arc<AtomicBool>) -> loop_nest_app::Wake {
     })
 }
 
-/// How long until the next sync tick. While playing the tick
-/// lands just past the position's next second boundary, where
-/// the seek bar's one-second grid (see `sync_transport`) steps.
-/// The margin covers the position advancing in audio-callback
-/// steps, so waking just past the boundary usually reads a
-/// position already across it. The wait is always recomputed
-/// from the current position, so a pitch change cannot leave
-/// the tick spinning on a boundary that moved away.
-pub(crate) fn next_sync_delay(controller: &Controller) -> Duration {
-    // Finished background work wakes the tick itself (see
-    // Wake), so the idle cadence is only a safety net, plus
-    // the geometry save and media-controls retry riding on it.
-    const IDLE_CADENCE: Duration = Duration::from_secs(1);
+/// How long until the next sync tick, if one is needed.
+/// While playing the tick lands just past the position's next
+/// second boundary, where the seek bar's one-second grid (see
+/// `sync_transport`) steps. The margin covers the position
+/// advancing in audio-callback steps, so waking just past the
+/// boundary usually reads a position already across it. The
+/// wait is always recomputed from the current position, so a
+/// pitch change cannot leave the tick spinning on a boundary
+/// that moved away. While paused, finished background work
+/// wakes the tick itself (see Wake), so the only scheduled
+/// retry left is media-control creation waiting for the
+/// native window.
+pub(crate) fn next_sync_delay(controller: &Controller, media_retry: bool) -> Option<Duration> {
     if !controller.is_playing() {
-        return IDLE_CADENCE;
+        return media_retry.then(|| Duration::from_secs(1));
     }
     let rate = f64::from(controller.current_settings().pitch.get()) / 100.0;
     let position = controller.position();
     let boundary = position.floor() + 1.0;
     let boundary_wait =
         Duration::from_secs_f64((boundary - position) / rate) + Duration::from_millis(12);
-    boundary_wait.max(Duration::from_millis(5))
+    Some(boundary_wait.max(Duration::from_millis(5)))
 }
 
 // The list's scrollbar fades out shortly after scrolling stops.

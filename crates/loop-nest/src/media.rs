@@ -71,6 +71,12 @@ impl Media {
     /// Create the OS controls once the native window exists. A
     /// creation failure is final (no media controls this run),
     /// as it was when creation happened at startup.
+    /// Whether control creation is still waiting for the
+    /// native window, so the sync tick should keep retrying.
+    pub(crate) fn needs_retry(&self) -> bool {
+        self.controls.borrow().is_none() && !self.failed.get()
+    }
+
     pub(crate) fn ensure_controls(&self, window: &AppWindow) {
         if self.controls.borrow().is_some() || self.failed.get() {
             return;
