@@ -8,6 +8,9 @@ import { IconButton, ShortcutKeys, VerticalSlider } from "widgets.slint";
 // the global Actions directly, so nothing is forwarded.
 export component SliderPopup inherits PopupWindow {
     in property <bool> has-track;
+    // The host button's width, for centering over it (a
+    // popup cannot reach its parent element).
+    in property <length> host-width;
     in property <float> minimum: 0;
     in property <float> maximum: 100;
     in property <float> step: 1;
@@ -25,8 +28,7 @@ export component SliderPopup inherits PopupWindow {
     forward-focus: keys;
     width: 44px;
     height: body.preferred-height + tail.height;
-    // Centered over the 26 px host button.
-    x: (26px - self.width) / 2;
+    x: (root.host-width - self.width) / 2;
     y: -self.height;
 
     keys := ShortcutKeys {

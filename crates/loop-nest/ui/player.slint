@@ -25,7 +25,7 @@ export component PlayerPill inherits Rectangle {
     // settings sync must not fight the user's hand.
     in-out property <bool> adjusting: false;
     // The seek track's pixel width, for the sync pacing.
-    out property <length> seek-track-width: seek-bar.width - 12px;
+    out property <length> seek-track-width: seek-bar.track-width;
     out property <bool> seek-hovered: seek-bar.hovered;
 
     callback volume-changed(float);
@@ -105,6 +105,7 @@ export component PlayerPill inherits Rectangle {
 
             vol-popup := SliderPopup {
                 has-track: root.has-track;
+                host-width: parent.width;
                 minimum: 50;
                 maximum: 150;
                 step: 5;
@@ -144,6 +145,7 @@ export component PlayerPill inherits Rectangle {
 
             pitch-popup := SliderPopup {
                 has-track: root.has-track;
+                host-width: parent.width;
                 minimum: 50;
                 maximum: 150;
                 value <=> root.pitch;

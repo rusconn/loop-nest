@@ -17,6 +17,8 @@ export component TrackList inherits Rectangle {
     callback select-track(int);
     callback scrolled();
 
+    property <length> row-height: 26px;
+
     // Scroll commands from the root (driven from Rust when
     // the search filter changes): to the top (a filter was
     // just applied), back to a saved offset (the filter
@@ -35,7 +37,7 @@ export component TrackList inherits Rectangle {
         flick.content-y = clamp(saved-y, -root.max-offset(), 0px);
     }
     public function scroll-to-row(to-row: int, from-row: int) {
-        let row-h = 26px;
+        let row-h = root.row-height;
         let top = to-row * row-h;
         // Where the row sat on screen in the replaced list:
         // content-y still holds that list's scroll offset.
@@ -50,7 +52,7 @@ export component TrackList inherits Rectangle {
         // The row count, not the layout's preferred height:
         // the model may have just been replaced and the
         // layout not yet recomputed.
-        return max(0px, root.tracks.length * 26px - flick.height);
+        return max(0px, root.tracks.length * root.row-height - flick.height);
     }
 
     flick := Flickable {
@@ -68,7 +70,7 @@ export component TrackList inherits Rectangle {
             width: parent.width;
 
             for track in root.tracks: Rectangle {
-                height: 26px;
+                height: root.row-height;
                 background: row-touch.has-hover ? Palette.surface.darker(0.1) : transparent;
 
                 HorizontalLayout {

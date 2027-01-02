@@ -74,21 +74,21 @@ export component SeekBar inherits Rectangle {
     // For the player's time bubble: whether the pointer is
     // over the bar, and where the knob sits within it.
     out property <bool> hovered: touch.has-hover;
-    out property <length> knob-x: root.track-inset + root.track-w * root.fraction;
+    out property <length> knob-x: root.track-inset + root.track-width * root.fraction;
+    out property <length> track-width: max(root.width - 2 * root.track-inset, 0px);
     callback released(float);
 
     height: 26px;
     opacity: root.enabled ? 1 : 0.4;
     property <length> track-inset: 6px;
-    property <length> track-w: max(root.width - 12px, 0px);
     property <float> fraction: root.maximum > 0 ? clamp(root.value / root.maximum, 0, 1) : 0;
     // Loop tags can point past the track end; clamp the colored region to the bar.
     property <float> loop-start-fraction: root.maximum > 0 ? clamp(root.loop-start / root.maximum, 0, 1) : 0;
     property <float> loop-end-fraction: root.maximum > 0 ? clamp(root.loop-end / root.maximum, 0, 1) : 0;
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
-        x: root.track-inset + root.track-w * root.loop-start-fraction;
-        width: root.track-w * (root.loop-end-fraction - root.loop-start-fraction);
+        x: root.track-inset + root.track-width * root.loop-start-fraction;
+        width: root.track-width * (root.loop-end-fraction - root.loop-start-fraction);
         y: (root.height - self.height) / 2;
         height: 10px;
         border-radius: self.height / 2;
@@ -98,7 +98,7 @@ export component SeekBar inherits Rectangle {
 
     Rectangle {
         x: root.track-inset;
-        width: root.track-w;
+        width: root.track-width;
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
@@ -106,8 +106,8 @@ export component SeekBar inherits Rectangle {
     }
 
     if root.loop-start >= 0 && root.loop-end > root.loop-start && root.maximum > 0: Rectangle {
-        x: root.track-inset + root.track-w * root.loop-start-fraction;
-        width: root.track-w * (root.loop-end-fraction - root.loop-start-fraction);
+        x: root.track-inset + root.track-width * root.loop-start-fraction;
+        width: root.track-width * (root.loop-end-fraction - root.loop-start-fraction);
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
@@ -116,7 +116,7 @@ export component SeekBar inherits Rectangle {
 
     Rectangle {
         x: root.track-inset;
-        width: root.track-w * root.fraction;
+        width: root.track-width * root.fraction;
         y: (root.height - self.height) / 2;
         height: 4px;
         border-radius: 2px;
@@ -124,7 +124,7 @@ export component SeekBar inherits Rectangle {
     }
 
     Rectangle {
-        x: root.track-inset + root.track-w * root.fraction - self.width / 2;
+        x: root.track-inset + root.track-width * root.fraction - self.width / 2;
         y: (root.height - self.height) / 2;
         width: 12px;
         height: 12px;
@@ -174,7 +174,7 @@ export component SeekBar inherits Rectangle {
     }
 
     function set-from-x(x: length) {
-        let f = clamp((x - root.track-inset) / root.track-w, 0, 1);
+        let f = clamp((x - root.track-inset) / root.track-width, 0, 1);
         root.value = f * root.maximum;
     }
 }
@@ -195,12 +195,13 @@ export component VerticalSlider inherits Rectangle {
     height: 124px;
     opacity: root.enabled ? 1 : 0.4;
     property <float> fraction: root.maximum > root.minimum ? clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1) : 0;
-    property <length> span: root.height - 12px;
+    property <length> track-inset: 6px;
+    property <length> span: root.height - 2 * root.track-inset;
 
     Rectangle {
         x: (root.width - self.width) / 2;
         width: 4px;
-        y: 6px;
+        y: root.track-inset;
         height: root.span;
         border-radius: 2px;
         background: Palette.foreground-dim;
@@ -209,7 +210,7 @@ export component VerticalSlider inherits Rectangle {
     Rectangle {
         x: (root.width - self.width) / 2;
         width: 4px;
-        y: 6px + root.span * (1 - root.fraction);
+        y: root.track-inset + root.span * (1 - root.fraction);
         height: root.span * root.fraction;
         border-radius: 2px;
         background: Palette.foreground;
@@ -217,7 +218,7 @@ export component VerticalSlider inherits Rectangle {
 
     Rectangle {
         x: (root.width - self.width) / 2;
-        y: 6px + root.span * (1 - root.fraction) - self.height / 2;
+        y: root.track-inset + root.span * (1 - root.fraction) - self.height / 2;
         width: 14px;
         height: 14px;
         border-radius: self.width / 2;
@@ -263,7 +264,7 @@ export component VerticalSlider inherits Rectangle {
     }
 
     function set-from-y(y: length) {
-        let f = clamp(1 - (y - 6px) / root.span, 0, 1);
+        let f = clamp(1 - (y - root.track-inset) / root.span, 0, 1);
         let raw = root.minimum + f * (root.maximum - root.minimum);
         let q = clamp(round(raw / root.step) * root.step, root.minimum, root.maximum);
         if q != root.value {

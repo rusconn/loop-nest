@@ -73,10 +73,10 @@ export component AppWindow inherits Window {
     in-out property <bool> search-field-focused: false;
     // The search pill's window geometry, mirrored from the
     // toolbar for the click-outside check in Rust.
-    in-out property <length> search-x: 0;
-    in-out property <length> search-y: 0;
-    in-out property <length> search-width: 0;
-    in-out property <length> search-height: 0;
+    out property <length> search-x: toolbar.search-x;
+    out property <length> search-y: toolbar.search-y;
+    out property <length> search-width: toolbar.search-width;
+    out property <length> search-height: toolbar.search-height;
 
     callback volume-changed(float);
     callback volume-released(float);
@@ -133,10 +133,6 @@ export component AppWindow inherits Window {
         VerticalLayout {
             toolbar := Toolbar {
                 icon-line: root.icon-line;
-                search-x <=> root.search-x;
-                search-y <=> root.search-y;
-                search-width <=> root.search-width;
-                search-height <=> root.search-height;
                 search-query <=> root.search-query;
                 search-field-focused <=> root.search-field-focused;
                 search-edited(q) => { root.search-edited(q); }
@@ -159,7 +155,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            VerticalLayout {
+            player-area := VerticalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
                 padding-top: 6px;
@@ -204,9 +200,9 @@ export component AppWindow inherits Window {
     Notice {
         x: 16px;
         width: parent.width - 32px;
-        // Above the player pill and its margins (and the
-        // seek bubble, which reaches into the pill).
-        y: parent.height - self.height - 66px;
+        // Above the player pill (and the seek bubble,
+        // which reaches into the pill).
+        y: player-area.y + player.y - self.height - 16px;
         text: root.notice;
         shown: root.notice-visible;
         dismissed => { root.dismiss-notice(); }

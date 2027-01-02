@@ -18,11 +18,13 @@ export component Toolbar inherits HorizontalLayout {
     // to the key scope).
     callback search-blur();
     // The search pill's place in the window, for the Rust
-    // side's click-outside-to-blur check.
-    in-out property <length> search-x: root.padding-left + 62px + root.spacing + spacer.width;
-    in-out property <length> search-y: root.padding-top;
-    in-out property <length> search-width: 160px;
-    in-out property <length> search-height: 34px;
+    // side's click-outside-to-blur check. The toolbar sits
+    // at the window's top-left, so the pill's position in
+    // the toolbar is its position in the window.
+    out property <length> search-x: search-pill.x;
+    out property <length> search-y: search-pill.y;
+    out property <length> search-width: search-pill.width;
+    out property <length> search-height: search-pill.height;
 
     // Imperative entry points for the root (and through it
     // Rust): focus the field with its text selected, leave
@@ -89,7 +91,7 @@ export component Toolbar inherits HorizontalLayout {
         }
     }
 
-    spacer := Rectangle {
+    Rectangle {
         horizontal-stretch: 1;
     }
 
