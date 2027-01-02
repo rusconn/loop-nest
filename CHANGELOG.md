@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Player and search icons now sit concentric with their pill ends, and all icons are slightly smaller
 - The notice popup now sits flush with the bottom of the track list
 
+### Fixed
+
+- Releasing a seek drag no longer steps the shown position back a second when the drop point falls past a half second
+
 ## [0.18.2] - 2026-12-31
 
 ### Changed

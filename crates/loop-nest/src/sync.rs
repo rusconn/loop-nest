@@ -156,14 +156,17 @@ pub(crate) fn sync_transport(window: &AppWindow, controller: &Controller) {
         // While the time bubble is up its second must keep
         // flipping even when the knob does not move.
         let visible = window.get_seek_hovered()
-            || pixel_of(position.floor()).to_bits() != pixel_of(shown).to_bits();
+            || pixel_of(position.round()).to_bits() != pixel_of(shown).to_bits();
         if moved > 1.0 || to_f32(duration).to_bits() != window.get_duration().to_bits() {
             window.set_position(to_f32(position));
         } else if controller.is_playing() && visible {
             // Push the grid value, not the sampled position, so
             // each step is the same size; timer and callback
-            // jitter would otherwise vary it.
-            window.set_position(to_f32(position.floor()));
+            // jitter would otherwise vary it. Rounded, not
+            // floored, to match the time bubble's readout: a
+            // seek landing past a half second would otherwise
+            // step the display back a second on release.
+            window.set_position(to_f32(position.round()));
         }
     }
     window.set_duration(to_f32(controller.duration()));
