@@ -90,6 +90,7 @@ fn main() -> Result<(), slint::PlatformError> {
         model: model.clone(),
         media,
         notifier: notifier.clone(),
+        restorer: restorer.clone(),
         wake_pending: Arc::new(AtomicBool::new(false)),
     });
 

@@ -89,6 +89,14 @@ pub(crate) struct PositionRestorer {
 }
 
 impl PositionRestorer {
+    /// Whether the restored position has yet to be placed.
+    /// Until it is, the window still reports its creation
+    /// position, which must not be saved over the restored
+    /// one.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending.get().is_some()
+    }
+
     pub(crate) fn place(&self, window: &slint::Window) {
         if let Some(geometry) = self.pending.take() {
             restore_position(window, &geometry);

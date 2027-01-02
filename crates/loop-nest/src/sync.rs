@@ -201,6 +201,7 @@ pub(crate) struct SyncTick {
     pub(crate) model: Rc<VecModel<TrackRow>>,
     pub(crate) media: Rc<media::Media>,
     pub(crate) notifier: Rc<Notifier>,
+    pub(crate) restorer: geometry::PositionRestorer,
     /// Set when a background wake has queued a run; cleared
     /// when the run starts, so a burst of finished pieces
     /// coalesces into one sync.
@@ -226,7 +227,9 @@ impl SyncTick {
                 show_skipped(&window, &self.notifier, skipped);
             }
             sync_transport(&window, &controller);
-            controller.set_window_geometry(geometry::current_window_geometry(&window));
+            if !self.restorer.is_pending() {
+                controller.set_window_geometry(geometry::current_window_geometry(&window));
+            }
             self.media.ensure_controls(&window);
             self.media.sync(&controller);
             next_sync_delay(&controller)

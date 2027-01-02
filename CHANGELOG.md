@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Releasing a seek drag no longer steps the shown position back a second when the drop point falls past a half second
+- Startup no longer briefly overwrites the saved window position with 0,0 before restoring it
 
 ## [0.18.2] - 2026-12-31
 
