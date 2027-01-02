@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The fingerprint and loudness caches now live in separate files (fingerprints.json and loudness.json) instead of one cache.json; existing caches are rebuilt silently
+- The registered library and the window geometry now live in separate files (library.json and window.json) instead of one state.json; on first launch after upgrading, the library starts empty and the window position resets
 
 ### Removed
 

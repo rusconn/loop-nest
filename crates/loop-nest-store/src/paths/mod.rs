@@ -16,7 +16,8 @@ use xdg as imp;
 pub struct AppPaths {
     pub config_file: PathBuf,
     pub tracks_file: PathBuf,
-    pub state_file: PathBuf,
+    pub library_file: PathBuf,
+    pub window_file: PathBuf,
     pub fingerprints_file: PathBuf,
     pub loudness_file: PathBuf,
 }

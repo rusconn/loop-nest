@@ -9,7 +9,8 @@ pub(super) fn app_paths() -> Option<AppPaths> {
     Some(AppPaths {
         config_file: config_dir.join("config.toml"),
         tracks_file: config_dir.join("tracks.json"),
-        state_file: state_dir.join("state.json"),
+        library_file: state_dir.join("library.json"),
+        window_file: state_dir.join("window.json"),
         fingerprints_file: dirs.cache_dir().join("fingerprints.json"),
         loudness_file: dirs.cache_dir().join("loudness.json"),
     })

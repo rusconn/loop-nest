@@ -30,7 +30,8 @@ pub(super) fn xdg_paths(
     Some(AppPaths {
         config_file: config_dir.join("config.toml"),
         tracks_file: config_dir.join("tracks.json"),
-        state_file: state_dir.join("state.json"),
+        library_file: state_dir.join("library.json"),
+        window_file: state_dir.join("window.json"),
         fingerprints_file: cache_dir.join("fingerprints.json"),
         loudness_file: cache_dir.join("loudness.json"),
     })
@@ -62,8 +63,8 @@ mod tests {
             PathBuf::from("/home/u/.config/loop-nest/tracks.json")
         );
         assert_eq!(
-            paths.state_file,
-            PathBuf::from("/home/u/.local/state/loop-nest/state.json")
+            paths.library_file,
+            PathBuf::from("/home/u/.local/state/loop-nest/library.json")
         );
         assert_eq!(
             paths.fingerprints_file,
@@ -89,8 +90,8 @@ mod tests {
             PathBuf::from("/cfg/loop-nest/config.toml")
         );
         assert_eq!(
-            paths.state_file,
-            PathBuf::from("/state/loop-nest/state.json")
+            paths.library_file,
+            PathBuf::from("/state/loop-nest/library.json")
         );
         assert_eq!(
             paths.fingerprints_file,
@@ -106,8 +107,8 @@ mod tests {
             PathBuf::from("/home/u/.config/loop-nest/config.toml")
         );
         assert_eq!(
-            paths.state_file,
-            PathBuf::from("/home/u/.local/state/loop-nest/state.json")
+            paths.library_file,
+            PathBuf::from("/home/u/.local/state/loop-nest/library.json")
         );
     }
 

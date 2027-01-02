@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use loop_nest_audio::{Error, normalization_gain};
 use loop_nest_core::{Pitch, PlaybackState, Track, TrackSettings, Volume};
 use loop_nest_store::{
-    CacheStore, ConfigStore, FingerprintRecord, FontConfig, LoudnessRecord, Notice, StateStore,
-    TracksStore, UiConfig, WindowGeometry, app_paths,
+    CacheStore, ConfigStore, FingerprintRecord, FontConfig, LibraryStore, LoudnessRecord, Notice,
+    TracksStore, UiConfig, WindowGeometry, WindowStore, app_paths,
 };
 
 use crate::{
@@ -19,7 +19,8 @@ use crate::{
 pub struct Controller {
     config: ConfigStore,
     tracks: TracksStore,
-    state: StateStore,
+    stored_library: LibraryStore,
+    window: WindowStore,
     fingerprints: CacheStore<FingerprintRecord>,
     loudness: CacheStore<LoudnessRecord>,
     notices: Vec<Notice>,
@@ -36,7 +37,8 @@ impl Controller {
         let paths = app_paths()?;
         let (config, config_notices) = ConfigStore::load(&paths.config_file);
         let (tracks, tracks_notice) = TracksStore::load(paths.tracks_file);
-        let state = StateStore::load(paths.state_file);
+        let stored_library = LibraryStore::load(paths.library_file);
+        let window = WindowStore::load(paths.window_file);
         let fingerprints = CacheStore::load(paths.fingerprints_file);
         let loudness = CacheStore::load(paths.loudness_file);
         let mut notices = config_notices;
@@ -44,7 +46,8 @@ impl Controller {
         let mut controller = Self {
             config,
             tracks,
-            state,
+            stored_library,
+            window,
             fingerprints,
             loudness,
             notices,
@@ -52,7 +55,7 @@ impl Controller {
             playback: Playback::new(),
             settings: SettingsEditor::default(),
         };
-        let stored = controller.state.state.library.clone();
+        let stored = controller.stored_library.paths.clone();
         if !stored.is_empty() {
             let fingerprints = controller.fingerprints.entries.clone();
             controller.library.restore(stored, fingerprints);
@@ -164,8 +167,8 @@ impl Controller {
         }
         if let Some(paths) = outcome.persist_paths {
             self.fingerprints.save();
-            self.state.state.library = paths;
-            self.state.save();
+            self.stored_library.paths = paths;
+            self.stored_library.save();
         }
         (outcome.changed, outcome.completed)
     }
@@ -371,13 +374,13 @@ impl Controller {
 
     #[must_use]
     pub fn window_geometry(&self) -> Option<WindowGeometry> {
-        self.state.state.window
+        self.window.geometry
     }
 
     pub fn set_window_geometry(&mut self, geometry: WindowGeometry) {
-        if self.state.state.window != Some(geometry) {
-            self.state.state.window = Some(geometry);
-            self.state.save();
+        if self.window.geometry != Some(geometry) {
+            self.window.geometry = Some(geometry);
+            self.window.save();
         }
     }
 
@@ -440,11 +443,12 @@ mod tests {
         }
     }
 
-    fn controller(tracks: TracksStore, state: StateStore) -> Controller {
+    fn controller(tracks: TracksStore, stored_library: LibraryStore) -> Controller {
         Controller {
             config: ConfigStore::load(Path::new("/nonexistent/config.toml")).0,
             tracks,
-            state,
+            stored_library,
+            window: WindowStore::load(PathBuf::from("/nonexistent/window.json")),
             fingerprints: CacheStore::load(PathBuf::from("/nonexistent/fingerprints.json")),
             loudness: CacheStore::load(PathBuf::from("/nonexistent/loudness.json")),
             notices: Vec::new(),
@@ -465,8 +469,8 @@ mod tests {
     fn gain_for_skips_measurement_when_normalization_is_disabled() {
         let dir = tempfile::tempdir().unwrap();
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         let record = LoudnessRecord {
             lufs: -8.0,
             peak_dbfs: -3.0,
@@ -489,15 +493,15 @@ mod tests {
         fs::copy(fixture("tiny.ogg"), dir.path().join("song.ogg")).unwrap();
         fs::copy(fixture("tiny-retagged.ogg"), dir.path().join("other.ogg")).unwrap();
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         controller.library = Library::default();
 
         // Dropped files register just themselves, streaming in.
         controller.open_paths(&[dir.path().join("song.ogg"), dir.path().join("other.ogg")]);
         drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
-        assert_eq!(controller.state.state.library.len(), 2);
+        assert_eq!(controller.stored_library.paths.len(), 2);
         assert_eq!(
             controller.current_index(),
             None,
@@ -513,15 +517,15 @@ mod tests {
         controller.open_paths(&[dir.path().to_path_buf()]);
         drain_scan(&mut controller);
         assert_eq!(controller.tracks().len(), 2);
-        assert_eq!(controller.state.state.library.len(), 2);
+        assert_eq!(controller.stored_library.paths.len(), 2);
     }
 
     #[test]
     fn settings_fall_back_to_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let controller = controller(tracks, stored_library);
         let settings = controller.settings_for(&track("0123456789abcdef"));
         assert_eq!(settings.volume.get(), 100);
         assert_eq!(settings.pitch.get(), 100);
@@ -532,8 +536,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tracks_path = dir.path().join("tracks.json");
         let (tracks, _) = TracksStore::load(tracks_path.clone());
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         controller.playback.set_current(Some(0));
         let notice = controller.defer_volume(Volume::new(60));
         assert!(notice.is_none());
@@ -550,8 +554,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tracks_path = dir.path().join("tracks.json");
         let (tracks, _) = TracksStore::load(tracks_path.clone());
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         controller.playback.set_current(Some(0));
         controller.defer_volume(Volume::new(60));
         assert_eq!(controller.current_settings().volume.get(), 60);
@@ -568,8 +572,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tracks_path = dir.path().join("tracks.json");
         let (tracks, _) = TracksStore::load(tracks_path.clone());
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         controller.library =
             Library::from_tracks(vec![track("0123456789abcdef"), track("fedcba9876543210")]);
         controller.playback.set_current(Some(0));
@@ -595,8 +599,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tracks_path = dir.path().join("tracks.json");
         let (tracks, _) = TracksStore::load(tracks_path.clone());
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         controller.playback.set_current(Some(0));
         controller.defer_volume(Volume::new(60));
         controller.defer_volume(Volume::new(70));
@@ -610,8 +614,8 @@ mod tests {
     fn defer_pitch_without_a_track_persists_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (tracks, _) = TracksStore::load(dir.path().join("tracks.json"));
-        let state = StateStore::load(dir.path().join("state.json"));
-        let mut controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let mut controller = controller(tracks, stored_library);
         let notice = controller.defer_pitch(Pitch::new(125));
         assert!(notice.is_none());
         assert!(controller.tracks.get("0123456789abcdef").is_none());
@@ -633,8 +637,8 @@ mod tests {
                 title: None,
             },
         );
-        let state = StateStore::load(dir.path().join("state.json"));
-        let controller = controller(tracks, state);
+        let stored_library = LibraryStore::load(dir.path().join("library.json"));
+        let controller = controller(tracks, stored_library);
         let settings = controller.settings_for(&track("0123456789abcdef"));
         assert_eq!(settings.volume.get(), 55);
         assert_eq!(settings.pitch.get(), 80);

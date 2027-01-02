@@ -14,6 +14,6 @@ pub use config::{AudioConfig, Config, ConfigStore, FontConfig, LoudnessConfig, U
 pub use notice::Notice;
 pub use paths::{AppPaths, app_paths};
 pub use state::{
-    FingerprintRecord, LoudnessRecord, State, StateStore, WindowGeometry, modified_nanos,
+    FingerprintRecord, LibraryStore, LoudnessRecord, WindowGeometry, WindowStore, modified_nanos,
 };
 pub use tracks::{TrackEntry, TracksStore};
