@@ -1,6 +1,7 @@
 import { Palette } from "theme.slint";
 import { Actions } from "actions.slint";
-import { RoundButton } from "widgets.slint";
+import { Island, RoundButton } from "widgets.slint";
+import { Icons } from "icons.slint";
 
 // The top area: the openers grouped in one island on the
 // left, the search field as another island on the right.
@@ -8,7 +9,6 @@ import { RoundButton } from "widgets.slint";
 // move the focus out of it, and the filter stays in effect
 // until the query is emptied.
 export component Toolbar inherits HorizontalLayout {
-    in property <bool> icon-line: false;
     in-out property <string> search-query: "";
     in-out property <bool> search-field-focused: false;
     callback search-edited(string);
@@ -46,13 +46,9 @@ export component Toolbar inherits HorizontalLayout {
     padding-bottom: 8px;
     spacing: 8px;
 
-    Rectangle {
+    Island {
         width: 62px;
         height: 34px;
-        border-radius: self.height / 2;
-        background: Palette.background-deep;
-        border-width: 1px;
-        border-color: Palette.border-subtle;
 
         HorizontalLayout {
             padding-left: 4px;
@@ -65,9 +61,8 @@ export component Toolbar inherits HorizontalLayout {
                 RoundButton {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    size: 26px;
                     icon-size: 15px;
-                    icon: root.icon-line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
+                    icon: Icons.folder;
                     clicked => {
                         Actions.open-folder();
                     }
@@ -80,9 +75,8 @@ export component Toolbar inherits HorizontalLayout {
                 RoundButton {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    size: 26px;
                     icon-size: 15px;
-                    icon: root.icon-line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
+                    icon: Icons.files;
                     clicked => {
                         Actions.add-files();
                     }
@@ -95,11 +89,9 @@ export component Toolbar inherits HorizontalLayout {
         horizontal-stretch: 1;
     }
 
-    search-pill := Rectangle {
+    search-pill := Island {
         width: 160px;
         height: 34px;
-        border-radius: self.height / 2;
-        background: Palette.background-deep;
         border-width: field.has-focus ? 1.5px : 1px;
         border-color: field.has-focus ? Palette.border : Palette.border-subtle;
 
@@ -110,7 +102,7 @@ export component Toolbar inherits HorizontalLayout {
         }
 
         Image {
-            source: root.icon-line ? @image-url("icons/search-line.svg") : @image-url("icons/search-fill.svg");
+            source: Icons.search;
             colorize: Palette.foreground;
             width: 15px;
             height: 15px;

@@ -1,8 +1,21 @@
 import { Palette } from "theme.slint";
 import { Actions } from "actions.slint";
+
+// One of the floating pills the interface is built from:
+// the openers, the search field, and the player. The search
+// pill overrides the border while it has the focus.
+export component Island inherits Rectangle {
+    background: Palette.background-deep;
+    border-width: 1px;
+    border-color: Palette.border-subtle;
+    border-radius: self.height / 2;
+
+    @children
+}
+
 export component RoundButton inherits Rectangle {
     in property <image> icon;
-    in property <length> size: 34px;
+    in property <length> size: 26px;
     in property <length> icon-size: 20px;
     callback clicked();
 
@@ -31,7 +44,7 @@ export component RoundButton inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <bool> enabled: true;
-    in property <length> size: 28px;
+    in property <length> size: 26px;
     in property <length> icon-size: 20px;
     callback clicked();
 

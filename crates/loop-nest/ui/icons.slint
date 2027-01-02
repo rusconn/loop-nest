@@ -1,0 +1,15 @@
+// The icon set, in the fill and line styles (the style is
+// chosen in config.toml and set from Rust). Components take
+// the image they need from here instead of threading the
+// style through and picking a file at each use site.
+export global Icons {
+    in-out property <bool> line: false;
+    out property <image> folder: root.line ? @image-url("icons/folder-line.svg") : @image-url("icons/folder-fill.svg");
+    out property <image> files: root.line ? @image-url("icons/files-line.svg") : @image-url("icons/files-fill.svg");
+    out property <image> search: root.line ? @image-url("icons/search-line.svg") : @image-url("icons/search-fill.svg");
+    out property <image> play: root.line ? @image-url("icons/play-line.svg") : @image-url("icons/play-fill.svg");
+    out property <image> pause: root.line ? @image-url("icons/pause-line.svg") : @image-url("icons/pause-fill.svg");
+    out property <image> speaker-high: root.line ? @image-url("icons/speaker-high-line.svg") : @image-url("icons/speaker-high-fill.svg");
+    out property <image> speaker-slash: root.line ? @image-url("icons/speaker-slash-line.svg") : @image-url("icons/speaker-slash-fill.svg");
+    out property <image> tuning-fork: root.line ? @image-url("icons/tuning-fork-line.svg") : @image-url("icons/tuning-fork-fill.svg");
+}

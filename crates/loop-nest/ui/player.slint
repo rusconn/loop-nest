@@ -1,6 +1,7 @@
 import { Palette } from "theme.slint";
 import { Actions } from "actions.slint";
-import { IconButton, SeekBar } from "widgets.slint";
+import { IconButton, Island, SeekBar } from "widgets.slint";
+import { Icons } from "icons.slint";
 import { SliderPopup } from "slider-popup.slint";
 
 // The player pill: transport button, seek bar, and the
@@ -8,8 +9,7 @@ import { SliderPopup } from "slider-popup.slint";
 // the pointer is over the seek bar a bubble above the knob
 // shows the knob's time (the current position, or the drag
 // target while seeking).
-export component PlayerPill inherits Rectangle {
-    in property <bool> icon-line: false;
+export component PlayerPill inherits Island {
     in property <bool> playing: false;
     in property <bool> has-track: false;
     in property <bool> muted: false;
@@ -36,10 +36,6 @@ export component PlayerPill inherits Rectangle {
     callback seek(float);
 
     height: 40px;
-    background: Palette.background-deep;
-    border-width: 1px;
-    border-color: Palette.border-subtle;
-    border-radius: self.height / 2;
 
     // Close either popup: the main window's Ctrl-[ reaches
     // here when focus has left the popup (for example after
@@ -63,9 +59,8 @@ export component PlayerPill inherits Rectangle {
         padding-bottom: 5px;
 
         IconButton {
-            size: 26px;
             icon-size: 15px;
-            icon: root.playing ? (root.icon-line ? @image-url("icons/pause-line.svg") : @image-url("icons/pause-fill.svg")) : (root.icon-line ? @image-url("icons/play-line.svg") : @image-url("icons/play-fill.svg"));
+            icon: root.playing ? (Icons.pause) : (Icons.play);
             enabled: root.has-track;
             clicked => {
                 Actions.toggle-playback();
@@ -94,9 +89,8 @@ export component PlayerPill inherits Rectangle {
         }
 
         IconButton {
-            size: 26px;
             icon-size: 16px;
-            icon: root.muted ? (root.icon-line ? @image-url("icons/speaker-slash-line.svg") : @image-url("icons/speaker-slash-fill.svg")) : (root.icon-line ? @image-url("icons/speaker-high-line.svg") : @image-url("icons/speaker-high-fill.svg"));
+            icon: root.muted ? (Icons.speaker-slash) : (Icons.speaker-high);
             enabled: root.has-track;
             clicked => {
                 pitch-popup.close();
@@ -111,7 +105,7 @@ export component PlayerPill inherits Rectangle {
                 step: 5;
                 value <=> root.volume;
                 value-text: "\{round(root.volume)}";
-                action-icon: root.muted ? (root.icon-line ? @image-url("icons/speaker-slash-line.svg") : @image-url("icons/speaker-slash-fill.svg")) : (root.icon-line ? @image-url("icons/speaker-high-line.svg") : @image-url("icons/speaker-high-fill.svg"));
+                action-icon: root.muted ? (Icons.speaker-slash) : (Icons.speaker-high);
                 changed(v) => {
                     root.adjusting = true;
                     root.volume-changed(v);
@@ -134,9 +128,8 @@ export component PlayerPill inherits Rectangle {
         }
 
         IconButton {
-            size: 26px;
             icon-size: 16px;
-            icon: root.icon-line ? @image-url("icons/tuning-fork-line.svg") : @image-url("icons/tuning-fork-fill.svg");
+            icon: Icons.tuning-fork;
             enabled: root.has-track;
             clicked => {
                 vol-popup.close();
@@ -150,7 +143,7 @@ export component PlayerPill inherits Rectangle {
                 maximum: 150;
                 value <=> root.pitch;
                 value-text: "\{round(root.pitch)}";
-                action-icon: root.icon-line ? @image-url("icons/tuning-fork-line.svg") : @image-url("icons/tuning-fork-fill.svg");
+                action-icon: Icons.tuning-fork;
                 changed(v) => {
                     root.adjusting = true;
                     root.pitch-changed(v);
