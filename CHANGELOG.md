@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
 ### Changed
 
 - The fingerprint and loudness caches now live in separate files (fingerprints.json and loudness.json) instead of one cache.json; existing caches are rebuilt silently
